@@ -105,27 +105,43 @@ async def get_dashboard_summary(user_id: Optional[str] = Header(None, alias="X-U
     # AI Queue count (pending reviews)
     pending_ai_count = len([a for a in ai_outputs if a["review_status"] == "pending"])
 
+    # Compute live revenue snapshot from invoices
+    total_billed = sum(float(inv.get("total_amount") or 0) for inv in invoices)
+    total_collected = sum(float(inv.get("total_amount") or 0) for inv in invoices if inv.get("status") == "paid")
+    total_outstanding = sum(
+        float(inv.get("total_amount") or 0)
+        for inv in invoices
+        if inv.get("status") in ["sent", "approved", "draft"]
+    )
+    total_overdue = sum(float(inv.get("total_amount") or 0) for inv in invoices if inv.get("status") == "overdue")
+
+    revenue_snapshot = {
+        "billed": total_billed,
+        "collected": total_collected,
+        "outstanding": total_outstanding,
+        "overdue": total_overdue,
+    }
+
     if is_founder_role:
-        # Outstanding amount in INR (milestones sent/overdue)
-        outstanding_amt = sum(inv["amount"] for inv in invoices if inv["status"] in ["sent", "overdue"])
         active_matters_count = len([m for m in matters if m["status"] not in ["closed_won", "closed_lost", "closed_settled", "archived"]])
         
         stats = [
-            {"label": "Active Matters", "value": str(active_matters_count), "change": "+3 this week", "up": True, "color": "#4F46E5"},
-            {"label": "Today's Hearings", "value": str(today_hearings_count), "change": "2 in HC, 1 NCLT", "up": True, "color": "#06B6D4"},
-            {"label": "AI Queue", "value": str(pending_ai_count), "change": "Awaiting your review", "up": False, "color": "#D97706"},
-            {"label": "Outstanding (₹)", "value": f"₹{outstanding_amt/100000:.1f}L" if outstanding_amt >= 100000 else f"₹{outstanding_amt:,.0f}", "change": "+₹2.5L this month", "up": True, "color": "#10B981"},
+            {"label": "Active Matters", "value": str(active_matters_count), "change": f"{len(matters)} total in firm", "up": True, "color": "#4F46E5"},
+            {"label": "Today's Hearings", "value": str(today_hearings_count), "change": f"{len(hearings)} total logged", "up": True, "color": "#06B6D4"},
+            {"label": "AI Queue", "value": str(pending_ai_count), "change": "Awaiting human review", "up": pending_ai_count == 0, "color": "#D97706"},
+            {"label": "Outstanding (₹)", "value": f"₹{total_outstanding/100000:.1f}L" if total_outstanding >= 100000 else f"₹{total_outstanding:,.0f}", "change": f"₹{total_collected:,.0f} collected", "up": True, "color": "#10B981"},
         ]
     else:
-        # Junior associate stats
+        # Associate / Paralegal / Client stats
         my_matters_count = len([m for m in matters_assigned if m["status"] not in ["closed_won", "closed_lost", "closed_settled", "archived"]])
         drafts_pending = len([a for a in ai_outputs if a["review_status"] == "pending" and any(m["id"] == a["matter_id"] for m in matters_assigned)])
+        open_hearings_tasks = len([h for h in hearings_assigned if not h.get("outcome")])
         
         stats = [
-            {"label": "My Matters", "value": str(my_matters_count), "change": "3 with upcoming hearings", "up": True, "color": "#4F46E5"},
-            {"label": "Today's Hearings", "value": str(today_hearings_count), "change": "1 HC, 1 District Court", "up": True, "color": "#06B6D4"},
-            {"label": "Drafts Pending", "value": str(drafts_pending), "change": "Awaiting Founder review", "up": False, "color": "#D97706"},
-            {"label": "Tasks Due", "value": "6", "change": "3 overdue", "up": False, "color": "#EF4444"},
+            {"label": "My Matters", "value": str(my_matters_count), "change": f"{len(matters_assigned)} assigned", "up": True, "color": "#4F46E5"},
+            {"label": "Today's Hearings", "value": str(today_hearings_count), "change": f"{len(hearings_assigned)} total hearings", "up": True, "color": "#06B6D4"},
+            {"label": "Drafts Pending", "value": str(drafts_pending), "change": "Awaiting Founder review", "up": drafts_pending == 0, "color": "#D97706"},
+            {"label": "Tasks Due", "value": str(open_hearings_tasks), "change": "Open hearing follow-ups", "up": open_hearings_tasks == 0, "color": "#EF4444"},
         ]
 
     recent_activity = []
@@ -152,6 +168,7 @@ async def get_dashboard_summary(user_id: Optional[str] = Header(None, alias="X-U
     return {
         "role": role,
         "stats": stats,
+        "revenue_snapshot": revenue_snapshot,
         "recent_activity": recent_activity
     }
 

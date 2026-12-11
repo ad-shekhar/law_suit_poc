@@ -73,17 +73,19 @@ export default function MatterDetailPage() {
     queryFn: () => api.getAuditLogs(matterId),
   });
 
+  const { data: documents = [] } = useQuery({
+    queryKey: ["matterDocuments", matterId],
+    queryFn: () => api.getDocuments({ matter_id: matterId }),
+  });
+
   const [showLogHearingModal, setShowLogHearingModal] = useState(false);
   const [showCreateInvoiceModal, setShowCreateInvoiceModal] = useState(false);
   const [viewingInvoice, setViewingInvoice] = useState<Invoice | null>(null);
-  const [documents, setDocuments] = useState<any[]>([
-    { id: "doc-1", title: "Commercial Construction Agreement", category: "Contract", date: "2024-01-15", size: "2.4 MB" },
-    { id: "doc-2", title: "Demand Notice & Courier Receipts", category: "Legal Notice", date: "2024-02-10", size: "840 KB" },
-    { id: "doc-3", title: "Section 36 Execution Petition Draft", category: "Pleadings", date: "2024-03-01", size: "1.2 MB" }
-  ]);
   const [newDocTitle, setNewDocTitle] = useState("");
   const [newDocCategory, setNewDocCategory] = useState("Pleadings");
+  const [newDocFile, setNewDocFile] = useState<File | null>(null);
   const [showUploadDoc, setShowUploadDoc] = useState(false);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
 
   // Filter ai outputs from the audit logs
   const aiOutputs = auditLogs.filter((log: any) => log.action.startsWith("ai_"));
@@ -744,8 +746,8 @@ export default function MatterDetailPage() {
 
               {showUploadDoc && (
                 <div className="card" style={{ padding: 20, marginBottom: 20, border: "1px solid var(--accent-indigo)" }}>
-                  <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Upload New Document</h3>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 180px auto", gap: 12, alignItems: "center" }}>
+                  <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Upload New Document (PDF / TXT)</h3>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 160px 200px auto", gap: 12, alignItems: "center" }}>
                     <input
                       className="form-input"
                       placeholder="Document Title (e.g. Counter Affidavit, Arbitral Award)"
@@ -763,21 +765,40 @@ export default function MatterDetailPage() {
                       <option value="Legal Notice">Legal Notice</option>
                       <option value="Evidence">Evidence</option>
                     </select>
+                    <input
+                      type="file"
+                      accept=".pdf,.txt,.md"
+                      onChange={(e) => setNewDocFile(e.target.files?.[0] || null)}
+                      style={{ fontSize: 12, color: "var(--text-secondary)" }}
+                    />
                     <button
-                      onClick={() => {
+                      disabled={uploadingDoc}
+                      onClick={async () => {
                         if (!newDocTitle.trim()) return toast.error("Enter document title");
-                        setDocuments([
-                          { id: `doc-${Date.now()}`, title: newDocTitle, category: newDocCategory, date: new Date().toISOString().slice(0, 10), size: "1.5 MB" },
-                          ...documents
-                        ]);
-                        setNewDocTitle("");
-                        setShowUploadDoc(false);
-                        toast.success("Document added to matter repository");
+                        setUploadingDoc(true);
+                        try {
+                          const fd = new FormData();
+                          fd.append("matter_id", matterId);
+                          fd.append("display_name", newDocTitle);
+                          fd.append("document_type", newDocCategory);
+                          if (newDocFile) fd.append("file", newDocFile);
+                          await api.uploadDocument(fd);
+                          setNewDocTitle("");
+                          setNewDocFile(null);
+                          setShowUploadDoc(false);
+                          queryClient.invalidateQueries({ queryKey: ["matterDocuments", matterId] });
+                          queryClient.invalidateQueries({ queryKey: ["auditLogs", matterId] });
+                          toast.success("Document uploaded & indexed for AI search!");
+                        } catch (err: any) {
+                          toast.error(err.message || "Upload failed");
+                        } finally {
+                          setUploadingDoc(false);
+                        }
                       }}
                       className="btn-primary"
                       style={{ padding: "10px 18px", fontSize: 13 }}
                     >
-                      Save Document
+                      {uploadingDoc ? "Uploading..." : "Save Document"}
                     </button>
                   </div>
                 </div>
@@ -787,32 +808,50 @@ export default function MatterDetailPage() {
                 <table className="table">
                   <thead>
                     <tr>
-                      <th>Document Name</th><th>Category</th><th>Upload Date</th><th>Size</th><th>Actions</th>
+                      <th>Document Name</th><th>Category</th><th>Chunks</th><th>Uploaded</th><th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {documents.map((d: any) => (
-                      <tr key={d.id}>
-                        <td>
-                          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                            <FileText size={16} color="var(--accent-indigo)" />
-                            <span style={{ fontWeight: 600, fontSize: 13 }}>{d.title}</span>
-                          </div>
-                        </td>
-                        <td><span className="badge badge-draft" style={{ fontSize: 11 }}>{d.category}</span></td>
-                        <td style={{ fontSize: 12, color: "var(--text-muted)" }}>{d.date}</td>
-                        <td className="font-mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>{d.size}</td>
-                        <td>
-                          <button
-                            onClick={() => toast.success(`Opening document: ${d.title}`)}
-                            className="btn-ghost"
-                            style={{ padding: "5px 10px", fontSize: 12 }}
-                          >
-                            View
-                          </button>
+                    {documents.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: "center", padding: "24px 0", color: "var(--text-muted)" }}>
+                          No documents uploaded for this matter yet.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      documents.map((d: any) => (
+                        <tr key={d.id}>
+                          <td>
+                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                              <FileText size={16} color="var(--accent-indigo)" />
+                              <span style={{ fontWeight: 600, fontSize: 13 }}>{d.display_name}</span>
+                            </div>
+                          </td>
+                          <td><span className="badge badge-draft" style={{ fontSize: 11 }}>{d.document_type}</span></td>
+                          <td className="font-mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>{d.chunk_count || 0}</td>
+                          <td style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                            {d.uploaded_at ? new Date(d.uploaded_at).toLocaleDateString() : "—"}
+                          </td>
+                          <td>
+                            <button
+                              onClick={async () => {
+                                try {
+                                  await api.analyzeDocumentDeviations(d.id);
+                                  queryClient.invalidateQueries({ queryKey: ["auditLogs", matterId] });
+                                  toast.success(`Clause deviation check queued for ${d.display_name}!`);
+                                } catch (err: any) {
+                                  toast.error(err.message || "Check failed");
+                                }
+                              }}
+                              className="btn-ghost"
+                              style={{ padding: "5px 10px", fontSize: 12 }}
+                            >
+                              Flag Deviations
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>

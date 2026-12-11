@@ -2,103 +2,54 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Users, Plus, Mail, Phone, Building, Briefcase,
-  Search, ExternalLink, CheckCircle, Shield
+  Users, Plus, Mail, Phone, Building,
+  Search, ExternalLink
 } from "lucide-react";
 import Link from "next/link";
 import toast from "react-hot-toast";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { ClientRecord } from "@/lib/types";
 
-interface ClientRecord {
-  id: string;
-  name: string;
-  company: string;
-  email: string;
-  phone: string;
-  activeMattersCount: number;
-  totalBilled: string;
-  outstanding: string;
-  primaryCounsel: string;
-}
-
-const INITIAL_CLIENTS: ClientRecord[] = [
-  {
-    id: "c-1",
-    name: "Rajesh Kumar",
-    company: "Rajesh Kumar Enterprises Pvt. Ltd.",
-    email: "rajesh@rkenterprises.com",
-    phone: "+91-9876543210",
-    activeMattersCount: 1,
-    totalBilled: "₹4,13,000",
-    outstanding: "₹1,77,000",
-    primaryCounsel: "Arjun Sharma (Founder)",
-  },
-  {
-    id: "c-2",
-    name: "Priya Menon",
-    company: "Priya Estates Pvt. Ltd.",
-    email: "legal@priyaestates.in",
-    phone: "+91-9811223344",
-    activeMattersCount: 1,
-    totalBilled: "₹3,50,000",
-    outstanding: "₹0",
-    primaryCounsel: "Priya Menon (Sr. Associate)",
-  },
-  {
-    id: "c-3",
-    name: "Vikram Malhotra",
-    company: "Malhotra Logistics Corp",
-    email: "vikram@malhotralogistics.com",
-    phone: "+91-9988776655",
-    activeMattersCount: 2,
-    totalBilled: "₹6,20,000",
-    outstanding: "₹2,10,000",
-    primaryCounsel: "Arjun Sharma (Founder)",
-  },
-];
+const fmt = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
 export default function ClientsPage() {
-  const [clients, setClients] = useState<ClientRecord[]>(INITIAL_CLIENTS);
+  const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const [form, setForm] = useState({
     name: "",
     company: "",
     email: "",
     phone: "",
-    primaryCounsel: "Arjun Sharma (Founder)",
+    primary_counsel: "Arjun Sharma (Founder)",
   });
 
-  const filtered = clients.filter(
-    (c) =>
-      search === "" ||
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.company.toLowerCase().includes(search.toLowerCase()) ||
-      c.email.toLowerCase().includes(search.toLowerCase())
-  );
+  const { data: clients = [], isLoading } = useQuery({
+    queryKey: ["clients", search],
+    queryFn: () => api.getClients(search || undefined),
+  });
 
-  const handleAddClient = (e: React.FormEvent) => {
+  const handleAddClient = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim() || !form.email.trim()) {
       return toast.error("Client name and email are required");
     }
 
-    const newClient: ClientRecord = {
-      id: `c-${Date.now()}`,
-      name: form.name,
-      company: form.company || form.name,
-      email: form.email,
-      phone: form.phone || "+91-9000000000",
-      activeMattersCount: 0,
-      totalBilled: "₹0",
-      outstanding: "₹0",
-      primaryCounsel: form.primaryCounsel,
-    };
-
-    setClients([newClient, ...clients]);
-    setForm({ name: "", company: "", email: "", phone: "", primaryCounsel: "Arjun Sharma (Founder)" });
-    setShowAddModal(false);
-    toast.success("New client registered! Client portal invitation generated.");
+    setSubmitting(true);
+    try {
+      await api.createClient(form);
+      toast.success("New client registered & logged to audit trail!");
+      setForm({ name: "", company: "", email: "", phone: "", primary_counsel: "Arjun Sharma (Founder)" });
+      setShowAddModal(false);
+      queryClient.invalidateQueries({ queryKey: ["clients"] });
+    } catch (err: any) {
+      toast.error(err.message || "Failed to register client");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -110,7 +61,7 @@ export default function ClientsPage() {
             <Users size={24} color="var(--accent-indigo)" /> Clients
           </h1>
           <p style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-            Client contacts, matter associations, billing history, and client portal credentials.
+            Client contacts, live matter associations, billing history, and portal credentials.
           </p>
         </div>
         <button
@@ -126,8 +77,8 @@ export default function ClientsPage() {
       <div className="stats-grid" style={{ marginBottom: 24 }}>
         {[
           { label: "Total Clients", value: clients.length.toString(), color: "var(--accent-indigo)" },
-          { label: "Active Matters", value: clients.reduce((s, c) => s + c.activeMattersCount, 0).toString(), color: "var(--accent-emerald)" },
-          { label: "Portal Enabled", value: `${clients.length}/${clients.length}`, color: "var(--accent-cyan)" },
+          { label: "Active Matters", value: clients.reduce((s, c) => s + (c.active_matters_count || 0), 0).toString(), color: "var(--accent-emerald)" },
+          { label: "Total Billed", value: fmt(clients.reduce((s, c) => s + (c.total_billed_amount || 0), 0)), color: "var(--accent-cyan)" },
         ].map((s) => (
           <div key={s.label} className="stat-card">
             <div className="stat-label">{s.label}</div>
@@ -151,69 +102,75 @@ export default function ClientsPage() {
       </div>
 
       {/* Client Cards Grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 18 }}>
-        {filtered.map((c) => (
-          <motion.div
-            key={c.id}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="card"
-            style={{ padding: 22, display: "flex", flexDirection: "column", justifyContent: "space-between" }}
-          >
-            <div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
-                <div>
-                  <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 2 }}>{c.name}</h3>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)", display: "flex", alignItems: "center", gap: 4 }}>
-                    <Building size={11} /> {c.company}
+      {isLoading ? (
+        <div style={{ padding: 40, textAlign: "center" }}>Loading clients...</div>
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 18 }}>
+          {clients.map((c: ClientRecord) => (
+            <motion.div
+              key={c.id}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="card"
+              style={{ padding: 22, display: "flex", flexDirection: "column", justifyContent: "space-between" }}
+            >
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
+                  <div>
+                    <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 2 }}>{c.name}</h3>
+                    <div style={{ fontSize: 12, color: "var(--text-muted)", display: "flex", alignItems: "center", gap: 4 }}>
+                      <Building size={11} /> {c.company}
+                    </div>
+                  </div>
+                  <span className="badge badge-approved" style={{ fontSize: 10 }}>
+                    {c.portal_active ? "Portal Active" : "Inactive"}
+                  </span>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, color: "var(--text-secondary)", marginBottom: 16 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Mail size={12} color="var(--text-muted)" /> {c.email}
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Phone size={12} color="var(--text-muted)" /> {c.phone}
                   </div>
                 </div>
-                <span className="badge badge-approved" style={{ fontSize: 10 }}>Portal Active</span>
-              </div>
 
-              <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, color: "var(--text-secondary)", marginBottom: 16 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <Mail size={12} color="var(--text-muted)" /> {c.email}
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <Phone size={12} color="var(--text-muted)" /> {c.phone}
-                </div>
-              </div>
-
-              <div style={{
-                background: "rgba(255, 255, 255, 0.02)", border: "1px solid var(--border)",
-                borderRadius: 8, padding: "10px 14px", marginBottom: 16, display: "flex", justifyContent: "space-between"
-              }}>
-                <div>
-                  <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Active Matters</div>
-                  <div style={{ fontSize: 15, fontWeight: 700, color: "var(--accent-indigo)" }}>{c.activeMattersCount}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Total Billed</div>
-                  <div style={{ fontSize: 15, fontWeight: 700 }}>{c.totalBilled}</div>
-                </div>
-                <div>
-                  <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Outstanding</div>
-                  <div style={{ fontSize: 15, fontWeight: 700, color: c.outstanding === "₹0" ? "var(--accent-emerald)" : "var(--accent-gold)" }}>
-                    {c.outstanding}
+                <div style={{
+                  background: "rgba(255, 255, 255, 0.02)", border: "1px solid var(--border)",
+                  borderRadius: 8, padding: "10px 14px", marginBottom: 16, display: "flex", justifyContent: "space-between"
+                }}>
+                  <div>
+                    <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Active Matters</div>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: "var(--accent-indigo)" }}>{c.active_matters_count}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Total Billed</div>
+                    <div style={{ fontSize: 15, fontWeight: 700 }}>{fmt(c.total_billed_amount || 0)}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Outstanding</div>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: (c.outstanding_amount || 0) === 0 ? "var(--accent-emerald)" : "var(--accent-gold)" }}>
+                      {fmt(c.outstanding_amount || 0)}
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "1px solid var(--border)", paddingTop: 12 }}>
-              <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                Lead: {c.primaryCounsel.split(" ")[0]}
-              </span>
-              <Link href="/dashboard/matters" style={{ textDecoration: "none" }}>
-                <button className="btn-ghost" style={{ padding: "5px 10px", fontSize: 12, display: "flex", alignItems: "center", gap: 4 }}>
-                  View Matters <ExternalLink size={11} />
-                </button>
-              </Link>
-            </div>
-          </motion.div>
-        ))}
-      </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "1px solid var(--border)", paddingTop: 12 }}>
+                <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                  Lead: {c.primary_counsel.split(" ")[0]}
+                </span>
+                <Link href="/dashboard/matters" style={{ textDecoration: "none" }}>
+                  <button className="btn-ghost" style={{ padding: "5px 10px", fontSize: 12, display: "flex", alignItems: "center", gap: 4 }}>
+                    View Matters <ExternalLink size={11} />
+                  </button>
+                </Link>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+      )}
 
       {/* Add Client Modal */}
       <AnimatePresence>
@@ -278,8 +235,8 @@ export default function ClientsPage() {
                   <button type="button" onClick={() => setShowAddModal(false)} className="btn-secondary" style={{ padding: "8px 16px" }}>
                     Cancel
                   </button>
-                  <button type="submit" className="btn-primary" style={{ padding: "8px 20px" }}>
-                    Register & Invite
+                  <button type="submit" disabled={submitting} className="btn-primary" style={{ padding: "8px 20px" }}>
+                    {submitting ? "Saving..." : "Register & Invite"}
                   </button>
                 </div>
               </form>

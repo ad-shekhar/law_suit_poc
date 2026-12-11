@@ -1,6 +1,7 @@
 "use client";
+import { useState } from "react";
 import { motion } from "framer-motion";
-import { X, CheckCircle, Send, Printer } from "lucide-react";
+import { X, CheckCircle, Printer, CreditCard } from "lucide-react";
 import toast from "react-hot-toast";
 import { api } from "@/lib/api";
 import { Invoice } from "@/lib/types";
@@ -16,9 +17,13 @@ export default function ViewInvoiceModal({
   onClose,
   onUpdated,
 }: ViewInvoiceModalProps) {
+  const [paymentRef, setPaymentRef] = useState("");
+  const [loading, setLoading] = useState(false);
+
   if (!invoice) return null;
 
   const handleApprove = async () => {
+    setLoading(true);
     try {
       await api.approveInvoice(invoice.id);
       toast.success(`Invoice ${invoice.invoice_number} approved and marked sent!`);
@@ -26,6 +31,23 @@ export default function ViewInvoiceModal({
       onClose();
     } catch (err: any) {
       toast.error(err.message || "Failed to approve invoice");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleMarkPaid = async () => {
+    setLoading(true);
+    try {
+      await api.markInvoicePaid(invoice.id, paymentRef || undefined);
+      toast.success(`Invoice ${invoice.invoice_number} marked as PAID!`);
+      setPaymentRef("");
+      if (onUpdated) onUpdated();
+      onClose();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to mark invoice as paid");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -58,6 +80,11 @@ export default function ViewInvoiceModal({
             <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 2 }}>
               {invoice.invoice_number} · {invoice.milestone_name}
             </div>
+            {invoice.payment_reference && (
+              <div className="font-mono" style={{ fontSize: 11, color: "var(--accent-emerald)", marginTop: 4 }}>
+                Payment Ref: {invoice.payment_reference}
+              </div>
+            )}
           </div>
           <span className={`badge badge-${invoice.status === "paid" || invoice.status === "approved" || invoice.status === "sent" ? "approved" : "pending"}`} style={{ marginRight: 32 }}>
             {invoice.status}
@@ -87,6 +114,30 @@ export default function ViewInvoiceModal({
           )}
         </div>
 
+        {["sent", "approved", "overdue"].includes(invoice.status) && (
+          <div style={{
+            padding: 14, borderRadius: 8, marginBottom: 16,
+            background: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.25)",
+            display: "flex", alignItems: "center", gap: 10
+          }}>
+            <input
+              className="form-input"
+              style={{ flex: 1, fontSize: 13 }}
+              placeholder="Optional UTR / NEFT / Razorpay Reference (e.g. UTR91820391)"
+              value={paymentRef}
+              onChange={(e) => setPaymentRef(e.target.value)}
+            />
+            <button
+              onClick={handleMarkPaid}
+              disabled={loading}
+              className="btn-primary"
+              style={{ background: "linear-gradient(135deg, #10B981, #059669)", display: "flex", alignItems: "center", gap: 6, padding: "9px 16px", fontSize: 13 }}
+            >
+              <CreditCard size={14} /> Mark Paid
+            </button>
+          </div>
+        )}
+
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <button
             onClick={() => window.print()}
@@ -103,6 +154,7 @@ export default function ViewInvoiceModal({
             {invoice.status === "draft" && (
               <button
                 onClick={handleApprove}
+                disabled={loading}
                 className="btn-primary"
                 style={{ display: "flex", alignItems: "center", gap: 7, padding: "9px 18px", fontSize: 13 }}
               >
@@ -115,4 +167,3 @@ export default function ViewInvoiceModal({
     </div>
   );
 }
-

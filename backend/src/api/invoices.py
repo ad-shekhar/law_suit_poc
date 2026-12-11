@@ -237,3 +237,60 @@ async def approve_invoice(
     )
 
     return inv
+
+
+@router.post("/invoices/{invoice_id}/mark-paid")
+async def mark_invoice_paid(
+    invoice_id: str,
+    payload: Optional[dict] = None,
+    user_id: Optional[str] = Header(None, alias="X-User-Id")
+):
+    """Mark a sent/approved invoice as paid with payment reference."""
+    if not user_id:
+        raise HTTPException(status_code=400, detail="Missing X-User-Id header")
+
+    payment_ref = (payload or {}).get("payment_reference") or f"TXN-{str(uuid.uuid4())[:8].upper()}"
+    paid_at = datetime.now(timezone.utc)
+
+    db = get_db()
+    if db is not None:
+        try:
+            res = db.table("invoices").select("*").eq("id", invoice_id).execute()
+            if res.data:
+                inv = res.data[0]
+                updates = {
+                    "status": "paid",
+                    "paid_at": paid_at.isoformat(),
+                    "payment_reference": payment_ref,
+                }
+                db.table("invoices").update(updates).eq("id", invoice_id).execute()
+                db.table("audit_logs").insert({
+                    "firm_id": settings.default_firm_id,
+                    "user_id": user_id,
+                    "user_role": "founder",
+                    "action": "invoice.paid",
+                    "resource_type": "invoices",
+                    "resource_id": invoice_id,
+                    "after_state": {**inv, **updates},
+                }).execute()
+                return {**inv, **updates}
+        except Exception as e:
+            logger.error(f"Database operation failed: {e}")
+
+    inv = next((i for i in memory_db.INVOICES if i["id"] == invoice_id), None)
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+
+    inv["status"] = "paid"
+    inv["paid_at"] = paid_at
+    inv["payment_reference"] = payment_ref
+
+    memory_db.log_audit(
+        user_id=user_id,
+        action="invoice.paid",
+        resource_type="invoices",
+        resource_id=invoice_id,
+        after=inv,
+        matter_id=inv["matter_id"],
+    )
+    return inv

@@ -43,6 +43,16 @@ export default function InvoicesPage() {
     }
   };
 
+  const handleMarkPaid = async (invoiceId: string) => {
+    try {
+      await api.markInvoicePaid(invoiceId);
+      toast.success("Invoice marked as PAID!");
+      queryClient.invalidateQueries({ queryKey: ["allInvoices"] });
+    } catch (err: any) {
+      toast.error(err.message || "Failed to mark invoice paid");
+    }
+  };
+
   if (isLoading) {
     return <div style={{ padding: 40, textAlign: "center" }}>Loading invoices...</div>;
   }
@@ -121,6 +131,15 @@ export default function InvoicesPage() {
                             style={{ padding: "5px 10px", fontSize: 11, display: "flex", alignItems: "center", gap: 4 }}
                           >
                             <CheckCircle size={11} /> Approve
+                          </button>
+                        )}
+                        {["sent", "approved", "overdue"].includes(inv.status) && (
+                          <button
+                            onClick={() => handleMarkPaid(inv.id)}
+                            className="btn-secondary"
+                            style={{ padding: "5px 10px", fontSize: 11, color: "var(--accent-emerald)" }}
+                          >
+                            Mark Paid
                           </button>
                         )}
                       </div>

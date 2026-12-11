@@ -1,7 +1,17 @@
 /**
  * LegalOS Frontend API Client
  */
-import { User, Matter, Hearing, Invoice, AiOutput, DashboardSummary } from "./types";
+import {
+  User,
+  Matter,
+  Hearing,
+  Invoice,
+  AiOutput,
+  DashboardSummary,
+  DocumentRecord,
+  ClientRecord,
+  TeamMember,
+} from "./types";
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
 
@@ -143,6 +153,137 @@ export const api = {
   approveInvoice: (invoiceId: string) =>
     apiRequest(`/api/v1/invoices/${invoiceId}/approve`, {
       method: "POST",
+    }),
+  markInvoicePaid: (invoiceId: string, paymentReference?: string) =>
+    apiRequest(`/api/v1/invoices/${invoiceId}/mark-paid`, {
+      method: "POST",
+      body: JSON.stringify({ payment_reference: paymentReference }),
+    }),
+
+  // Documents & RAG
+  getDocuments: (filters?: { matter_id?: string; category?: string; search?: string }) => {
+    const params = new URLSearchParams();
+    if (filters) {
+      Object.entries(filters).forEach(([k, v]) => {
+        if (v) params.append(k, v);
+      });
+    }
+    const qs = params.toString();
+    return apiRequest<DocumentRecord[]>(`/api/v1/documents${qs ? `?${qs}` : ""}`);
+  },
+  uploadDocument: async (formData: FormData): Promise<DocumentRecord> => {
+    const headers: Record<string, string> = {};
+    if (typeof window !== "undefined") {
+      const token = sessionStorage.getItem("legalos_token");
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const storedUser = sessionStorage.getItem("legalos_user");
+      if (storedUser) {
+        try {
+          const u = JSON.parse(storedUser);
+          if (u?.id) headers["X-User-Id"] = u.id;
+        } catch {
+          // ignore
+        }
+      }
+    }
+    const res = await fetch(`${BACKEND_URL}/api/v1/documents/upload`, {
+      method: "POST",
+      headers,
+      body: formData,
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || `Upload failed: ${res.status}`);
+    }
+    return res.json();
+  },
+  queryDocumentsRag: (query: string, matterId?: string) =>
+    apiRequest("/api/v1/documents/query", {
+      method: "POST",
+      body: JSON.stringify({ query, matter_id: matterId }),
+    }),
+  analyzeDocumentDeviations: (docId: string) =>
+    apiRequest(`/api/v1/documents/${docId}/analyze-deviations`, {
+      method: "POST",
+    }),
+
+  // Clients
+  getClients: (search?: string) =>
+    apiRequest<ClientRecord[]>(`/api/v1/clients${search ? `?search=${encodeURIComponent(search)}` : ""}`),
+  createClient: (data: Partial<ClientRecord>) =>
+    apiRequest<ClientRecord>("/api/v1/clients", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  // Team & Settings
+  getTeam: () => apiRequest<TeamMember[]>("/api/v1/team"),
+  inviteTeamMember: (data: { full_name: string; email: string; role: string; bar_council_number?: string }) =>
+    apiRequest<TeamMember>("/api/v1/team/invite", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  updateTeamMember: (memberId: string, data: { role?: string; is_active?: boolean }) =>
+    apiRequest(`/api/v1/team/${memberId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+  getSettings: () => apiRequest<Record<string, any>>("/api/v1/settings"),
+  updateSettings: (data: Record<string, any>) =>
+    apiRequest<Record<string, any>>("/api/v1/settings", {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+
+  // Global Search & Notifications
+  globalSearch: (q: string) =>
+    apiRequest<{ matters: any[]; documents: any[]; clients: any[]; hearings: any[] }>(
+      `/api/v1/search?q=${encodeURIComponent(q)}`
+    ),
+  getNotifications: () => apiRequest<{ count: number; items: any[] }>("/api/v1/notifications"),
+
+  // Judicial & Citation Verification
+  getCauseList: (court?: string) =>
+    apiRequest<{ synced_at: string; source: string; matched_count: number; entries: any[] }>(
+      `/api/v1/judicial/cause-list${court ? `?court=${encodeURIComponent(court)}` : ""}`
+    ),
+  importCauseListItem: (entry: any) =>
+    apiRequest("/api/v1/judicial/cause-list/import", {
+      method: "POST",
+      body: JSON.stringify(entry),
+    }),
+  analyzeCourtOrder: async (formData: FormData) => {
+    const headers: Record<string, string> = {};
+    if (typeof window !== "undefined") {
+      const token = sessionStorage.getItem("legalos_token");
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const storedUser = sessionStorage.getItem("legalos_user");
+      if (storedUser) {
+        try {
+          const u = JSON.parse(storedUser);
+          if (u?.id) headers["X-User-Id"] = u.id;
+        } catch {
+          // ignore
+        }
+      }
+    }
+    const res = await fetch(`${BACKEND_URL}/api/v1/judicial/analyze-order`, {
+      method: "POST",
+      headers,
+      body: formData,
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || `Order analysis failed: ${res.status}`);
+    }
+    return res.json();
+  },
+  verifyAiOutputCitations: (outputId: string) =>
+    apiRequest(`/api/v1/ai-skills/${outputId}/verify-citations`),
+  verifyCitationsText: (text: string, outputId?: string) =>
+    apiRequest("/api/v1/citations/verify", {
+      method: "POST",
+      body: JSON.stringify({ text, output_id: outputId, log_audit: true }),
     }),
 
   // AI Skills generic

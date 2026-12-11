@@ -320,10 +320,10 @@ export default function DashboardPage() {
                 <TrendingUp size={13} /> Revenue Snapshot
               </h3>
               {[
-                { label: "Billed this month", value: "₹8,50,000", color: "var(--accent-emerald)" },
-                { label: "Collected", value: "₹6,20,000", color: "var(--accent-indigo)" },
-                { label: "Outstanding", value: "₹14,20,000", color: "var(--accent-gold)" },
-                { label: "Overdue", value: "₹2,30,000", color: "var(--accent-red)" },
+                { label: "Total Billed", value: `₹${(summaryData?.revenue_snapshot?.billed ?? 0).toLocaleString("en-IN")}`, color: "var(--accent-emerald)" },
+                { label: "Collected", value: `₹${(summaryData?.revenue_snapshot?.collected ?? 0).toLocaleString("en-IN")}`, color: "var(--accent-indigo)" },
+                { label: "Outstanding", value: `₹${(summaryData?.revenue_snapshot?.outstanding ?? 0).toLocaleString("en-IN")}`, color: "var(--accent-gold)" },
+                { label: "Overdue", value: `₹${(summaryData?.revenue_snapshot?.overdue ?? 0).toLocaleString("en-IN")}`, color: "var(--accent-red)" },
               ].map((item) => (
                 <div key={item.label} style={{
                   display: "flex", justifyContent: "space-between",

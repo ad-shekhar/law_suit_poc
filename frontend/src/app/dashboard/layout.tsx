@@ -6,8 +6,9 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   Scale, LayoutDashboard, Briefcase, Calendar, FileText,
   Receipt, Users, Shield, Settings, LogOut, Bell,
-  ChevronRight, Menu, X, Brain, Search, Activity
+  ChevronRight, Menu, X, Brain, Search, Activity, AlertTriangle, ArrowRight
 } from "lucide-react";
+import { api } from "@/lib/api";
 
 interface User {
   email: string;
@@ -43,7 +44,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [notifications] = useState(3);
+
+  // Command Palette (Cmd+K) state
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<{ matters: any[]; documents: any[]; clients: any[]; hearings: any[] } | null>(null);
+
+  // Notifications state
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<{ count: number; items: any[] }>({ count: 0, items: [] });
 
   useEffect(() => {
     const stored = sessionStorage.getItem("legalos_user");
@@ -51,8 +60,47 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     setUser(JSON.parse(stored));
   }, [router]);
 
+  // Fetch live notifications
+  useEffect(() => {
+    if (!user) return;
+    api.getNotifications()
+      .then((res) => setNotifications(res))
+      .catch(() => {});
+  }, [user, pathname]);
+
+  // Global Cmd+K / Ctrl+K shortcut
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      } else if (e.key === "Escape") {
+        setSearchOpen(false);
+        setNotifOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Debounced search query
+  useEffect(() => {
+    if (!searchOpen) return;
+    if (!searchQuery.trim()) {
+      setSearchResults(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      api.globalSearch(searchQuery)
+        .then((res) => setSearchResults(res))
+        .catch(() => {});
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [searchQuery, searchOpen]);
+
   const handleLogout = () => {
     sessionStorage.removeItem("legalos_user");
+    sessionStorage.removeItem("legalos_token");
     router.push("/auth/login");
   };
 
@@ -72,6 +120,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const roleConf = ROLE_CONFIG[user.role] || ROLE_CONFIG.associate;
   const visibleNav = NAV_ITEMS.filter((n) => n.roles.includes(user.role));
   const initials = (user.full_name || user.name || "User").split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase();
+
+  const flatResults = searchResults
+    ? [
+        ...searchResults.matters,
+        ...searchResults.documents,
+        ...searchResults.clients,
+        ...searchResults.hearings,
+      ]
+    : [];
 
   return (
     <div style={{ display: "flex", minHeight: "100vh", background: "var(--bg-primary)" }}>
@@ -179,51 +236,114 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <span>LegalOS</span>
               <ChevronRight size={12} />
               <span style={{ color: "var(--text-primary)", fontWeight: 500 }}>
-                {visibleNav.find(n => pathname.startsWith(n.href) || pathname === n.href)?.label || "Dashboard"}
+                {visibleNav.find(n => pathname === n.href || (n.href !== "/dashboard" && pathname.startsWith(n.href)))?.label || "Dashboard"}
               </span>
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            {/* Search */}
-            <div style={{
-              display: "flex", alignItems: "center", gap: 8,
-              background: "var(--bg-card)",
-              border: "1px solid var(--border)",
-              borderRadius: 8, padding: "7px 14px",
-              fontSize: 13, color: "var(--text-muted)"
-            }}>
-              <Search size={14} />
-              <span>Search matters...</span>
-              <span style={{ fontSize: 10, background: "var(--bg-elevated)", padding: "2px 6px", borderRadius: 4 }}>⌘K</span>
-            </div>
-
-            {/* Notifications */}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, position: "relative" }}>
+            {/* Search Button -> Opens Cmd+K Palette */}
             <button
-              id="notifications-btn"
+              id="global-search-trigger"
+              onClick={() => setSearchOpen(true)}
               style={{
-                position: "relative", background: "var(--bg-card)",
-                border: "1px solid var(--border)", borderRadius: 8,
-                padding: "7px 10px", cursor: "pointer", color: "var(--text-secondary)"
+                display: "flex", alignItems: "center", gap: 8,
+                background: "var(--bg-card)",
+                border: "1px solid var(--border)",
+                borderRadius: 8, padding: "7px 14px",
+                fontSize: 13, color: "var(--text-muted)", cursor: "pointer"
               }}
             >
-              <Bell size={16} />
-              {notifications > 0 && (
-                <span style={{
-                  position: "absolute", top: 4, right: 4,
-                  width: 8, height: 8, borderRadius: "50%",
-                  background: "var(--accent-red)", border: "2px solid var(--bg-secondary)"
-                }} />
-              )}
+              <Search size={14} />
+              <span>Search matters, docs...</span>
+              <span style={{ fontSize: 10, background: "var(--bg-elevated)", padding: "2px 6px", borderRadius: 4 }}>⌘K</span>
             </button>
 
-            {/* Activity */}
-            <button style={{
-              background: "var(--bg-card)", border: "1px solid var(--border)",
-              borderRadius: 8, padding: "7px 10px", cursor: "pointer", color: "var(--text-secondary)"
-            }}>
-              <Activity size={16} />
-            </button>
+            {/* Notifications */}
+            <div style={{ position: "relative" }}>
+              <button
+                id="notifications-btn"
+                onClick={() => setNotifOpen((p) => !p)}
+                style={{
+                  position: "relative", background: "var(--bg-card)",
+                  border: "1px solid var(--border)", borderRadius: 8,
+                  padding: "7px 10px", cursor: "pointer", color: "var(--text-secondary)"
+                }}
+              >
+                <Bell size={16} />
+                {notifications.count > 0 && (
+                  <span style={{
+                    position: "absolute", top: -4, right: -4,
+                    minWidth: 16, height: 16, borderRadius: "999px",
+                    background: "var(--accent-red)", color: "white",
+                    fontSize: 10, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center",
+                    padding: "0 4px"
+                  }}>
+                    {notifications.count}
+                  </span>
+                )}
+              </button>
+
+              <AnimatePresence>
+                {notifOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 8 }}
+                    className="card"
+                    style={{
+                      position: "absolute", right: 0, top: 44, width: 340,
+                      padding: 16, zIndex: 80, boxShadow: "0 12px 32px rgba(0,0,0,0.45)"
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                      <span style={{ fontSize: 13, fontWeight: 700 }}>Actionable Alerts ({notifications.count})</span>
+                      <button onClick={() => setNotifOpen(false)} style={{ background: "none", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
+                        <X size={14} />
+                      </button>
+                    </div>
+                    {notifications.items.length === 0 ? (
+                      <div style={{ fontSize: 12, color: "var(--text-muted)", padding: "12px 0", textAlign: "center" }}>
+                        All caught up — no pending alerts.
+                      </div>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 320, overflowY: "auto" }}>
+                        {notifications.items.map((n: any) => (
+                          <Link
+                            key={n.id}
+                            href={n.href}
+                            onClick={() => setNotifOpen(false)}
+                            style={{ textDecoration: "none" }}
+                          >
+                            <div style={{
+                              padding: "10px 12px", borderRadius: 8,
+                              background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)",
+                              display: "flex", alignItems: "flex-start", gap: 10
+                            }}>
+                              <AlertTriangle size={14} color={n.severity === "warning" ? "var(--accent-gold)" : "var(--accent-indigo)"} style={{ flexShrink: 0, marginTop: 2 }} />
+                              <div style={{ flex: 1 }}>
+                                <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-primary)" }}>{n.title}</div>
+                                <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>{n.detail}</div>
+                              </div>
+                            </div>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {/* Activity -> Audit Trail */}
+            <Link href="/dashboard/audit" title="Audit Trail">
+              <button style={{
+                background: "var(--bg-card)", border: "1px solid var(--border)",
+                borderRadius: 8, padding: "7px 10px", cursor: "pointer", color: "var(--text-secondary)"
+              }}>
+                <Activity size={16} />
+              </button>
+            </Link>
           </div>
         </div>
 
@@ -238,6 +358,85 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           {children}
         </motion.div>
       </div>
+
+      {/* Global Search Command Palette Modal (Cmd+K) */}
+      <AnimatePresence>
+        {searchOpen && (
+          <div
+            onClick={() => setSearchOpen(false)}
+            style={{
+              position: "fixed", inset: 0, zIndex: 120,
+              background: "rgba(0,0,0,0.7)", backdropFilter: "blur(4px)",
+              display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "12vh", paddingLeft: 16, paddingRight: 16
+            }}
+          >
+            <motion.div
+              onClick={(e) => e.stopPropagation()}
+              initial={{ opacity: 0, scale: 0.96, y: -10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: -10 }}
+              className="card"
+              style={{ width: "100%", maxWidth: 580, padding: 0, overflow: "hidden", border: "1px solid var(--accent-indigo)" }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 18px", borderBottom: "1px solid var(--border)" }}>
+                <Search size={16} color="var(--accent-indigo)" />
+                <input
+                  autoFocus
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search matters, case numbers, documents, clients..."
+                  style={{
+                    flex: 1, background: "transparent", border: "none", outline: "none",
+                    color: "var(--text-primary)", fontSize: 14
+                  }}
+                />
+                <button onClick={() => setSearchOpen(false)} style={{ background: "none", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div style={{ maxHeight: 360, overflowY: "auto", padding: 12 }}>
+                {!searchQuery.trim() ? (
+                  <div style={{ padding: "16px 12px", fontSize: 12, color: "var(--text-muted)" }}>
+                    Type to search across all matters, documents, clients, and hearings. Press <kbd>Esc</kbd> to close.
+                  </div>
+                ) : flatResults.length === 0 ? (
+                  <div style={{ padding: "24px 12px", textAlign: "center", fontSize: 13, color: "var(--text-muted)" }}>
+                    No matches found for &ldquo;{searchQuery}&rdquo;.
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {flatResults.map((item: any) => (
+                      <button
+                        key={`${item.type}-${item.id}`}
+                        onClick={() => {
+                          setSearchOpen(false);
+                          setSearchQuery("");
+                          router.push(item.href);
+                        }}
+                        style={{
+                          width: "100%", textAlign: "left", padding: "10px 12px", borderRadius: 8,
+                          background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)",
+                          cursor: "pointer", display: "flex", alignItems: "center", gap: 12
+                        }}
+                      >
+                        <span className="badge badge-ai" style={{ fontSize: 10, textTransform: "uppercase" }}>
+                          {item.type}
+                        </span>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)" }}>{item.title}</div>
+                          <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{item.subtitle}</div>
+                        </div>
+                        <ArrowRight size={13} color="var(--text-muted)" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

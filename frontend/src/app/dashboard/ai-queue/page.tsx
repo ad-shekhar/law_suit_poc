@@ -1,7 +1,10 @@
 "use client";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Brain, CheckCircle, X, Edit3, Clock, Zap, Shield, AlertTriangle, ChevronRight, RefreshCw } from "lucide-react";
+import {
+  Brain, CheckCircle, X, Edit3, Clock, Zap, Shield,
+  AlertTriangle, ChevronRight, RefreshCw, ShieldCheck, Code, Eye
+} from "lucide-react";
 import toast from "react-hot-toast";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -10,6 +13,12 @@ const RISK_CONFIG: Record<string, { color: string; label: string }> = {
   low:    { color: "#10B981", label: "Low Risk" },
   medium: { color: "#D97706", label: "Med Risk" },
   high:   { color: "#EF4444", label: "High Risk" },
+};
+
+const CITE_BADGE: Record<string, { color: string; label: string }> = {
+  verified:        { color: "#10B981", label: "Verified" },
+  needs_check:     { color: "#D97706", label: "Needs Check" },
+  unverified_flag: { color: "#EF4444", label: "Flagged" },
 };
 
 export default function AIQueuePage() {
@@ -22,19 +31,36 @@ export default function AIQueuePage() {
   const [selected, setSelected] = useState<any>(null);
   const [editing, setEditing] = useState(false);
   const [editContent, setEditContent] = useState("");
+  const [viewMode, setViewMode] = useState<"formatted" | "raw">("formatted");
+  const [citationReport, setCitationReport] = useState<any>(null);
+  const [verifyingCites, setVerifyingCites] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
 
   useEffect(() => {
-    if (queue.length > 0 && !selected) {
+    if (queue.length > 0 && (!selected || !queue.some((q: any) => q.id === selected.id))) {
       setSelected(queue[0]);
     } else if (queue.length === 0) {
       setSelected(null);
     }
   }, [queue, selected]);
 
+  // Run citation verifier whenever selected output changes
+  useEffect(() => {
+    if (!selected?.id) {
+      setCitationReport(null);
+      return;
+    }
+    setVerifyingCites(true);
+    api.verifyAiOutputCitations(selected.id)
+      .then((res) => setCitationReport(res))
+      .catch(() => setCitationReport(null))
+      .finally(() => setVerifyingCites(false));
+  }, [selected?.id]);
+
   const reviewMutation = useMutation({
-    mutationFn: ({ id, status, finalContent }: { id: string, status: string, finalContent?: string }) => 
+    mutationFn: ({ id, status, finalContent }: { id: string, status: string, finalContent?: string }) =>
       api.reviewAiOutput(id, status, finalContent, undefined),
-    onSuccess: (data, variables) => {
+    onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ["aiQueue"] });
       if (variables.status === "approved") {
         toast.success("AI output approved — proceeding to dispatch");
@@ -42,20 +68,83 @@ export default function AIQueuePage() {
         toast.error("AI output rejected — discarded");
       }
       setSelected(null);
+      setEditing(false);
     }
   });
 
   const handleApprove = (id: string) => {
-    reviewMutation.mutate({ id, status: "approved", finalContent: editing ? editContent : selected?.final_output || selected?.raw_output || selected?.generated_content });
+    const content = editing ? editContent : (selected?.final_output || selected?.raw_output || selected?.generated_content);
+    reviewMutation.mutate({ id, status: "approved", finalContent: content });
   };
 
   const handleReject = (id: string) => {
     reviewMutation.mutate({ id, status: "rejected" });
   };
 
+  const handleRegenerate = async () => {
+    if (!selected) return;
+    setRegenerating(true);
+    try {
+      await api.runAiSkill(selected.skill_name, selected.matter_id, {});
+      toast.success("Fresh AI draft generated and added to queue!");
+      queryClient.invalidateQueries({ queryKey: ["aiQueue"] });
+    } catch (err: any) {
+      toast.error(err.message || "Regeneration failed");
+    } finally {
+      setRegenerating(false);
+    }
+  };
+
+  const renderFormattedContent = (rawText: string) => {
+    try {
+      const parsed = JSON.parse(rawText);
+      if (parsed && typeof parsed === "object") {
+        if (parsed.letter_html || parsed.invoice_html) {
+          return (
+            <div
+              style={{ background: "white", color: "#111827", borderRadius: 8, padding: 24 }}
+              dangerouslySetInnerHTML={{ __html: parsed.letter_html || parsed.invoice_html }}
+            />
+          );
+        }
+        return (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {Object.entries(parsed).map(([key, val]) => (
+              <div key={key} style={{ paddingBottom: 10, borderBottom: "1px solid var(--border)" }}>
+                <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--accent-indigo)", marginBottom: 4 }}>
+                  {key.replace(/_/g, " ")}
+                </div>
+                <div style={{ fontSize: 13, lineHeight: 1.6, color: "var(--text-primary)", whiteSpace: "pre-wrap" }}>
+                  {Array.isArray(val) ? (
+                    <ul style={{ margin: 0, paddingLeft: 18 }}>
+                      {val.map((item, idx) => (
+                        <li key={idx} style={{ marginBottom: 3 }}>
+                          {typeof item === "object" ? JSON.stringify(item) : String(item)}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : typeof val === "object" && val !== null ? (
+                    JSON.stringify(val, null, 2)
+                  ) : (
+                    String(val)
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      }
+    } catch {
+      // Not JSON — render plain text
+    }
+    return <div style={{ whiteSpace: "pre-wrap", fontFamily: "'IBM Plex Mono', monospace", fontSize: 13, lineHeight: 1.7 }}>{rawText}</div>;
+  };
+
   if (isLoading) {
     return <div style={{ padding: 40, textAlign: "center" }}>Loading AI Queue...</div>;
   }
+
+  const rawText = selected ? (selected.final_output || selected.raw_output || selected.generated_content || "No content generated yet.") : "";
 
   return (
     <div>
@@ -67,7 +156,7 @@ export default function AIQueuePage() {
           )}
         </h1>
         <p style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-          Review and approve all AI-generated outputs before they proceed. Nothing leaves without your approval.
+          Review, verify citations, and approve all AI-generated outputs before they proceed. Nothing leaves without your approval.
         </p>
       </div>
 
@@ -84,11 +173,9 @@ export default function AIQueuePage() {
         </motion.div>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 20, alignItems: "start" }}>
-
           {/* Queue List */}
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {queue.map((item: any) => {
-              // Ensure we have valid risk
               const riskKey = ["low", "medium", "high"].includes(item.risk_level?.toLowerCase()) ? item.risk_level.toLowerCase() : "low";
               const rc = RISK_CONFIG[riskKey];
 
@@ -102,7 +189,7 @@ export default function AIQueuePage() {
                   onClick={() => { setSelected(item); setEditing(false); }}
                   className="card"
                   style={{
-                    padding: 16, cursor: "pointer",
+                    padding: 16, cursor: "pointer", position: "relative",
                     border: selected?.id === item.id ? "1px solid var(--accent-indigo)" : "1px solid var(--border)",
                     background: selected?.id === item.id ? "rgba(79,70,229,0.07)" : "var(--bg-card)",
                     transition: "all 0.15s"
@@ -139,10 +226,10 @@ export default function AIQueuePage() {
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.18 }}
                 className="ai-output-box"
-                style={{ padding: "36px 32px", position: "sticky", top: 80 }}
+                style={{ padding: "28px 30px", position: "sticky", top: 80 }}
               >
                 {/* Header */}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginTop: 16, marginBottom: 20 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 18, flexWrap: "wrap", gap: 12 }}>
                   <div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
                       <span className="badge badge-ai"><Zap size={10} /> {selected.skill_name?.replace(/_/g, " ") || "Skill"}</span>
@@ -168,20 +255,68 @@ export default function AIQueuePage() {
                       Model: {selected.model_used || "Unknown"}
                     </div>
                   </div>
-                  <button
-                    onClick={() => { setEditing(!editing); setEditContent(selected.final_output || selected.raw_output || selected.generated_content || ""); }}
-                    className="btn-secondary"
-                    style={{ padding: "7px 12px", fontSize: 12, display: "flex", alignItems: "center", gap: 5 }}
-                  >
-                    <Edit3 size={12} /> {editing ? "Cancel Edit" : "Edit"}
-                  </button>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button
+                      onClick={() => setViewMode(viewMode === "formatted" ? "raw" : "formatted")}
+                      className="btn-secondary"
+                      style={{ padding: "7px 11px", fontSize: 12, display: "flex", alignItems: "center", gap: 5 }}
+                    >
+                      {viewMode === "formatted" ? <><Code size={12} /> Raw JSON</> : <><Eye size={12} /> Formatted</>}
+                    </button>
+                    <button
+                      onClick={() => { setEditing(!editing); setEditContent(rawText); }}
+                      className="btn-secondary"
+                      style={{ padding: "7px 12px", fontSize: 12, display: "flex", alignItems: "center", gap: 5 }}
+                    >
+                      <Edit3 size={12} /> {editing ? "Cancel Edit" : "Edit"}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Anti-Hallucination Citation Verification Guard */}
+                <div style={{
+                  padding: "12px 16px",
+                  background: "rgba(79,70,229,0.06)",
+                  border: "1px solid rgba(79,70,229,0.22)",
+                  borderRadius: 10,
+                  marginBottom: 18,
+                }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: citationReport?.citations?.length ? 8 : 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, fontWeight: 700 }}>
+                      <ShieldCheck size={15} color="var(--accent-indigo)" />
+                      Citation Verification Guard
+                    </div>
+                    <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                      {verifyingCites
+                        ? "Scanning citations..."
+                        : citationReport
+                        ? `${citationReport.total_found} citation(s) detected · ${citationReport.verified_count} verified · ${citationReport.needs_check_count} check`
+                        : "Clean"}
+                    </span>
+                  </div>
+                  {citationReport?.citations && citationReport.citations.length > 0 && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {citationReport.citations.map((c: any, idx: number) => {
+                        const badge = CITE_BADGE[c.status] || CITE_BADGE.needs_check;
+                        return (
+                          <div key={idx} style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <span className="badge" style={{ background: `${badge.color}18`, color: badge.color, border: `1px solid ${badge.color}30`, fontSize: 10 }}>
+                              {badge.label}
+                            </span>
+                            <span className="font-mono" style={{ fontWeight: 600 }}>{c.citation}</span>
+                            <span style={{ color: "var(--text-muted)" }}>— {c.case_name}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {/* High risk warning */}
                 {selected.risk_level?.toLowerCase() === "high" && (
                   <div style={{
                     padding: "12px 16px", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)",
-                    borderRadius: 10, marginBottom: 20, display: "flex", alignItems: "flex-start", gap: 10
+                    borderRadius: 10, marginBottom: 18, display: "flex", alignItems: "flex-start", gap: 10
                   }}>
                     <AlertTriangle size={16} color="var(--accent-red)" style={{ flexShrink: 0, marginTop: 1 }} />
                     <div>
@@ -197,22 +332,27 @@ export default function AIQueuePage() {
                 {editing ? (
                   <textarea
                     className="form-textarea"
-                    style={{ width: "100%", minHeight: 360, fontFamily: "'IBM Plex Mono', monospace", fontSize: 13, lineHeight: 1.7 }}
+                    style={{ width: "100%", minHeight: 340, fontFamily: "'IBM Plex Mono', monospace", fontSize: 13, lineHeight: 1.7 }}
                     value={editContent}
                     onChange={e => setEditContent(e.target.value)}
                   />
                 ) : (
                   <div style={{
-                    background: "rgba(0,0,0,0.2)", borderRadius: 10, padding: "20px 24px",
-                    fontFamily: "'IBM Plex Mono', monospace", fontSize: 13, lineHeight: 1.8,
-                    color: "var(--text-secondary)", whiteSpace: "pre-wrap", maxHeight: 460, overflowY: "auto"
+                    background: "rgba(0,0,0,0.22)", borderRadius: 10, padding: "20px 22px",
+                    color: "var(--text-secondary)", maxHeight: 440, overflowY: "auto"
                   }}>
-                    {selected.final_output || selected.raw_output || selected.generated_content || "No content generated yet."}
+                    {viewMode === "formatted" ? (
+                      renderFormattedContent(rawText)
+                    ) : (
+                      <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 13, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>
+                        {rawText}
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {/* Actions */}
-                <div style={{ marginTop: 24, display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <div style={{ marginTop: 22, display: "flex", gap: 10, flexWrap: "wrap" }}>
                   <motion.button
                     id={`approve-${selected.id}`}
                     className="btn-primary"
@@ -236,8 +376,13 @@ export default function AIQueuePage() {
                     <X size={15} /> Reject
                   </motion.button>
 
-                  <button className="btn-secondary" style={{ display: "flex", alignItems: "center", gap: 7, padding: "10px 16px" }}>
-                    <RefreshCw size={13} /> Regenerate
+                  <button
+                    onClick={handleRegenerate}
+                    disabled={regenerating}
+                    className="btn-secondary"
+                    style={{ display: "flex", alignItems: "center", gap: 7, padding: "10px 16px" }}
+                  >
+                    <RefreshCw size={13} className={regenerating ? "spin" : ""} /> {regenerating ? "Regenerating..." : "Regenerate"}
                   </button>
                 </div>
 

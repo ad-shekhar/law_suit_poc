@@ -2,143 +2,95 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  FileText, Plus, Search, Filter, Shield, Brain,
-  Download, Eye, Lock, CheckCircle, RefreshCw, Sparkles, AlertCircle
+  FileText, Plus, Search, Shield, Brain,
+  Eye, Lock, CheckCircle, RefreshCw, Sparkles, Upload, X, AlertTriangle
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { Matter } from "@/lib/types";
-
-interface DocumentItem {
-  id: string;
-  title: string;
-  matterId: string;
-  matterNumber: string;
-  clientName: string;
-  category: "Contract" | "Pleadings" | "Court Order" | "Legal Notice" | "Evidence";
-  fileSize: string;
-  uploadedAt: string;
-  isConfidential: boolean;
-}
-
-const INITIAL_DOCS: DocumentItem[] = [
-  {
-    id: "doc-1",
-    title: "EPC Warehouse Construction Agreement",
-    matterId: "m1-rajesh-kumar",
-    matterNumber: "LOS-2024-001",
-    clientName: "Rajesh Kumar Enterprises",
-    category: "Contract",
-    fileSize: "2.4 MB",
-    uploadedAt: "2024-01-15",
-    isConfidential: true,
-  },
-  {
-    id: "doc-2",
-    title: "Section 36 Execution Petition & Affidavits",
-    matterId: "m1-rajesh-kumar",
-    matterNumber: "LOS-2024-001",
-    clientName: "Rajesh Kumar Enterprises",
-    category: "Pleadings",
-    fileSize: "1.8 MB",
-    uploadedAt: "2024-02-04",
-    isConfidential: false,
-  },
-  {
-    id: "doc-3",
-    title: "Debenture Trust Deed & Default Notices",
-    matterId: "m2-priya-estates",
-    matterNumber: "LOS-2024-002",
-    clientName: "Priya Estates Pvt. Ltd.",
-    category: "Contract",
-    fileSize: "3.1 MB",
-    uploadedAt: "2024-02-18",
-    isConfidential: true,
-  },
-  {
-    id: "doc-4",
-    title: "NCLT Interim Order Directing Asset Statement",
-    matterId: "m2-priya-estates",
-    matterNumber: "LOS-2024-002",
-    clientName: "Priya Estates Pvt. Ltd.",
-    category: "Court Order",
-    fileSize: "620 KB",
-    uploadedAt: "2024-03-02",
-    isConfidential: false,
-  },
-];
+import { DocumentRecord, Matter } from "@/lib/types";
 
 const CATEGORIES = ["All", "Contract", "Pleadings", "Court Order", "Legal Notice", "Evidence"];
 
 export default function DocumentsPage() {
-  const [docs, setDocs] = useState<DocumentItem[]>(INITIAL_DOCS);
+  const queryClient = useQueryClient();
   const [matters, setMatters] = useState<Matter[]>([]);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [showUpload, setShowUpload] = useState(false);
 
-  // New document form
+  // Upload form
   const [newTitle, setNewTitle] = useState("");
   const [newMatterId, setNewMatterId] = useState("");
-  const [newCategory, setNewCategory] = useState<DocumentItem["category"]>("Contract");
+  const [newCategory, setNewCategory] = useState("Contract");
   const [newConfidential, setNewConfidential] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [rawText, setRawText] = useState("");
+  const [uploading, setUploading] = useState(false);
 
-  // AI Query state
+  // AI Query (Skill 05 RAG)
   const [aiQuery, setAiQuery] = useState("");
   const [aiAnswer, setAiAnswer] = useState<any>(null);
   const [aiLoading, setAiLoading] = useState(false);
 
-  useEffect(() => {
-    api.getMatters().then((res) => {
-      setMatters(res || []);
-      if (res && res.length > 0) {
-        setNewMatterId(res[0].id);
-      }
-    }).catch((e) => console.error(e));
-  }, []);
+  // Preview Modal
+  const [previewDoc, setPreviewDoc] = useState<DocumentRecord | null>(null);
+  const [analyzingId, setAnalyzingId] = useState<string | null>(null);
 
-  const filtered = docs.filter((d) => {
-    const matchesSearch =
-      search === "" ||
-      d.title.toLowerCase().includes(search.toLowerCase()) ||
-      d.clientName.toLowerCase().includes(search.toLowerCase()) ||
-      d.matterNumber.toLowerCase().includes(search.toLowerCase());
-    const matchesCat = categoryFilter === "All" || d.category === categoryFilter;
-    return matchesSearch && matchesCat;
+  const { data: docs = [], isLoading } = useQuery({
+    queryKey: ["documents", categoryFilter, search],
+    queryFn: () =>
+      api.getDocuments({
+        category: categoryFilter === "All" ? undefined : categoryFilter,
+        search: search || undefined,
+      }),
   });
 
-  const handleUpload = (e: React.FormEvent) => {
+  useEffect(() => {
+    api.getMatters()
+      .then((res) => {
+        setMatters(res || []);
+        if (res && res.length > 0 && !newMatterId) {
+          setNewMatterId(res[0].id);
+        }
+      })
+      .catch((e) => console.error(e));
+  }, [newMatterId]);
+
+  const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return toast.error("Enter document title");
+    if (!newMatterId) return toast.error("Select a matter");
 
-    const matter = matters.find((m) => m.id === newMatterId);
-    const newDoc: DocumentItem = {
-      id: `doc-${Date.now()}`,
-      title: newTitle,
-      matterId: newMatterId || "m1-rajesh-kumar",
-      matterNumber: matter?.matter_number || "LOS-2024-001",
-      clientName: matter?.client_name || "Matter Client",
-      category: newCategory,
-      fileSize: "1.2 MB",
-      uploadedAt: new Date().toISOString().slice(0, 10),
-      isConfidential: newConfidential,
-    };
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append("matter_id", newMatterId);
+      formData.append("display_name", newTitle);
+      formData.append("document_type", newCategory);
+      formData.append("is_confidential", String(newConfidential));
+      if (rawText.trim()) formData.append("raw_text", rawText);
+      if (selectedFile) formData.append("file", selectedFile);
 
-    setDocs([newDoc, ...docs]);
-    setNewTitle("");
-    setShowUpload(false);
-    toast.success("Document uploaded and indexed for AI extraction!");
+      await api.uploadDocument(formData);
+      toast.success("Document uploaded, extracted, and chunked for RAG!");
+      setNewTitle("");
+      setRawText("");
+      setSelectedFile(null);
+      setShowUpload(false);
+      queryClient.invalidateQueries({ queryKey: ["documents"] });
+    } catch (err: any) {
+      toast.error(err.message || "Document upload failed");
+    } finally {
+      setUploading(false);
+    }
   };
 
   const handleRunAiQuery = async () => {
     if (!aiQuery.trim()) return toast.error("Enter a query first");
     setAiLoading(true);
     try {
-      const res = await api.runAiSkill("skill_05_document_query", docs[0]?.matterId || "m1", {
-        query: aiQuery,
-        document_text: docs.map((d) => `${d.title} (${d.category})`).join("\n"),
-      });
-
+      const res: any = await api.queryDocumentsRag(aiQuery);
       let parsed: any = {};
       if (res && res.raw_output) {
         try {
@@ -147,13 +99,33 @@ export default function DocumentsPage() {
           parsed = { answer: res.raw_output };
         }
       }
+      parsed._sources = res.matched_sources || [];
       setAiAnswer(parsed);
-      toast.success("AI Document Query complete!");
+      toast.success("RAG query complete & logged for audit!");
     } catch (err: any) {
       toast.error(err.message || "Query failed");
     } finally {
       setAiLoading(false);
     }
+  };
+
+  const handleFlagDeviations = async (doc: DocumentRecord) => {
+    setAnalyzingId(doc.id);
+    try {
+      await api.analyzeDocumentDeviations(doc.id);
+      toast.success(`Deviation check (Skill 06) complete for "${doc.display_name}"! Review in AI Queue.`);
+    } catch (err: any) {
+      toast.error(err.message || "Deviation analysis failed");
+    } finally {
+      setAnalyzingId(null);
+    }
+  };
+
+  const formatBytes = (bytes?: number) => {
+    if (!bytes) return "—";
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${bytes} B`;
   };
 
   return (
@@ -162,10 +134,10 @@ export default function DocumentsPage() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 28, flexWrap: "wrap", gap: 16 }}>
         <div>
           <h1 style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-0.02em", marginBottom: 4, display: "flex", alignItems: "center", gap: 10 }}>
-            <FileText size={24} color="var(--accent-indigo)" /> Document Vault
+            <FileText size={24} color="var(--accent-indigo)" /> Document Vault & RAG
           </h1>
           <p style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-            Privileged document repository with RAG search & automated clause deviation checks.
+            Upload PDF/Text legal documents with automated chunking, RAG search (Skill 05), and clause deviation checks (Skill 06).
           </p>
         </div>
         <button
@@ -181,9 +153,9 @@ export default function DocumentsPage() {
       <div className="stats-grid" style={{ marginBottom: 24 }}>
         {[
           { label: "Total Documents", value: docs.length.toString(), color: "var(--accent-indigo)" },
-          { label: "Confidential", value: docs.filter((d) => d.isConfidential).length.toString(), color: "var(--accent-gold)" },
-          { label: "Contracts", value: docs.filter((d) => d.category === "Contract").length.toString(), color: "var(--accent-cyan)" },
-          { label: "Court Orders", value: docs.filter((d) => d.category === "Court Order").length.toString(), color: "var(--accent-emerald)" },
+          { label: "Indexed Chunks", value: docs.reduce((s, d) => s + (d.chunk_count || 0), 0).toString(), color: "var(--accent-emerald)" },
+          { label: "Confidential", value: docs.filter((d) => d.is_confidential).length.toString(), color: "var(--accent-gold)" },
+          { label: "Contracts", value: docs.filter((d) => d.document_type === "Contract").length.toString(), color: "var(--accent-cyan)" },
         ].map((s) => (
           <div key={s.label} className="stat-card">
             <div className="stat-label">{s.label}</div>
@@ -192,7 +164,7 @@ export default function DocumentsPage() {
         ))}
       </div>
 
-      {/* Upload Modal Drawer */}
+      {/* Upload Drawer */}
       <AnimatePresence>
         {showUpload && (
           <motion.div
@@ -202,7 +174,7 @@ export default function DocumentsPage() {
             className="card"
             style={{ padding: 24, marginBottom: 24, border: "1px solid var(--accent-indigo)", overflow: "hidden" }}
           >
-            <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 14 }}>Upload Document to Matter</h2>
+            <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 14 }}>Upload & Index Legal Document</h2>
             <form onSubmit={handleUpload} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div>
@@ -240,7 +212,7 @@ export default function DocumentsPage() {
                     className="form-input"
                     style={{ width: "100%", marginTop: 4 }}
                     value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value as any)}
+                    onChange={(e) => setNewCategory(e.target.value)}
                   >
                     <option value="Contract">Contract</option>
                     <option value="Pleadings">Pleadings</option>
@@ -249,27 +221,60 @@ export default function DocumentsPage() {
                     <option value="Evidence">Evidence</option>
                   </select>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 22 }}>
-                  <input
-                    type="checkbox"
-                    id="confidential-check"
-                    checked={newConfidential}
-                    onChange={(e) => setNewConfidential(e.target.checked)}
-                    style={{ width: 18, height: 18 }}
-                  />
-                  <label htmlFor="confidential-check" style={{ fontSize: 13, cursor: "pointer" }}>
-                    Mark as Attorney-Client Privileged / Confidential
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-muted)" }}>Attach PDF / TXT File (Optional)</label>
+                  <label
+                    style={{
+                      marginTop: 4, display: "flex", alignItems: "center", gap: 8,
+                      padding: "9px 12px", borderRadius: 8, border: "1px dashed var(--border-strong)",
+                      cursor: "pointer", fontSize: 13, color: "var(--text-secondary)"
+                    }}
+                  >
+                    <Upload size={14} color="var(--accent-indigo)" />
+                    <span>{selectedFile ? selectedFile.name : "Choose .pdf, .txt, or .md file"}</span>
+                    <input
+                      type="file"
+                      accept=".pdf,.txt,.md"
+                      style={{ display: "none" }}
+                      onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                    />
                   </label>
                 </div>
               </div>
 
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 8 }}>
-                <button type="button" onClick={() => setShowUpload(false)} className="btn-secondary" style={{ padding: "8px 16px" }}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn-primary" style={{ padding: "8px 20px" }}>
-                  Upload & Index
-                </button>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-muted)" }}>
+                  Paste Document Text (used if no file attached, or for quick indexing)
+                </label>
+                <textarea
+                  rows={3}
+                  className="form-textarea"
+                  style={{ width: "100%", marginTop: 4, fontSize: 12 }}
+                  placeholder="Optional: paste clauses, operative order text, or brief content..."
+                  value={rawText}
+                  onChange={(e) => setRawText(e.target.value)}
+                />
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 4 }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={newConfidential}
+                    onChange={(e) => setNewConfidential(e.target.checked)}
+                    style={{ width: 16, height: 16 }}
+                  />
+                  Mark as Attorney-Client Privileged / Confidential
+                </label>
+
+                <div style={{ display: "flex", gap: 10 }}>
+                  <button type="button" onClick={() => setShowUpload(false)} className="btn-secondary" style={{ padding: "8px 16px" }}>
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={uploading} className="btn-primary" style={{ padding: "8px 20px" }}>
+                    {uploading ? "Extracting & Indexing..." : "Upload & Index"}
+                  </button>
+                </div>
               </div>
             </form>
           </motion.div>
@@ -280,13 +285,13 @@ export default function DocumentsPage() {
       <div className="card" style={{ padding: 20, marginBottom: 24, background: "rgba(79, 70, 229, 0.04)", border: "1px solid rgba(79, 70, 229, 0.2)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
           <Sparkles size={16} color="var(--accent-indigo)" />
-          <span style={{ fontSize: 14, fontWeight: 700 }}>AI Document Query (Skill 05)</span>
+          <span style={{ fontSize: 14, fontWeight: 700 }}>AI Document Query (Skill 05 — Live Chunk RAG)</span>
         </div>
         <div style={{ display: "flex", gap: 10 }}>
           <input
             className="form-input"
             style={{ flex: 1 }}
-            placeholder="Ask a question across all matter documents (e.g. What is the dispute resolution clause and liability cap?)..."
+            placeholder="Ask a question across indexed documents (e.g. What is the arbitration seat and limitation of liability?)..."
             value={aiQuery}
             onChange={(e) => setAiQuery(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleRunAiQuery()}
@@ -317,13 +322,19 @@ export default function DocumentsPage() {
               {aiAnswer.answer || JSON.stringify(aiAnswer)}
             </p>
             {aiAnswer.citations && Array.isArray(aiAnswer.citations) && (
-              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 8 }}>
                 <strong>Citations:</strong>
                 {aiAnswer.citations.map((c: any, i: number) => (
                   <div key={i} style={{ marginTop: 2 }}>
-                    ↳ <em>{c.clause}:</em> "{c.excerpt}"
+                    ↳ <em>{c.clause}:</em> &ldquo;{c.excerpt}&rdquo;
                   </div>
                 ))}
+              </div>
+            )}
+            {aiAnswer._sources && aiAnswer._sources.length > 0 && (
+              <div style={{ fontSize: 11, color: "var(--text-muted)", borderTop: "1px solid var(--border)", paddingTop: 8 }}>
+                <strong>Retrieved Source Chunks:</strong>{" "}
+                {aiAnswer._sources.map((s: any) => s.document).join(" · ")}
               </div>
             )}
           </motion.div>
@@ -337,12 +348,12 @@ export default function DocumentsPage() {
           <input
             className="form-input"
             style={{ paddingLeft: 38, width: "100%" }}
-            placeholder="Search by title, client, matter number..."
+            placeholder="Search by title, client, matter number, or document text..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <div style={{ display: "flex", gap: 6 }}>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {CATEGORIES.map((cat) => (
             <button
               key={cat}
@@ -364,28 +375,30 @@ export default function DocumentsPage() {
               <th>Document</th>
               <th>Matter</th>
               <th>Category</th>
-              <th>Uploaded</th>
+              <th>Chunks</th>
               <th>Size</th>
               <th>Status</th>
               <th>Actions</th>
             </tr>
           </thead>
           <tbody>
-            {filtered.length === 0 ? (
+            {isLoading ? (
+              <tr><td colSpan={7} style={{ textAlign: "center", padding: "30px 0" }}>Loading documents...</td></tr>
+            ) : docs.length === 0 ? (
               <tr>
                 <td colSpan={7} style={{ textAlign: "center", padding: "30px 0", color: "var(--text-muted)" }}>
                   No documents found matching the filter.
                 </td>
               </tr>
             ) : (
-              filtered.map((d) => (
+              docs.map((d) => (
                 <tr key={d.id}>
                   <td>
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                       <FileText size={16} color="var(--accent-indigo)" />
                       <div>
-                        <div style={{ fontWeight: 600, fontSize: 13 }}>{d.title}</div>
-                        {d.isConfidential && (
+                        <div style={{ fontWeight: 600, fontSize: 13 }}>{d.display_name}</div>
+                        {d.is_confidential && (
                           <span style={{ fontSize: 10, color: "var(--accent-gold)", display: "flex", alignItems: "center", gap: 3 }}>
                             <Lock size={9} /> Privileged & Confidential
                           </span>
@@ -394,34 +407,38 @@ export default function DocumentsPage() {
                     </div>
                   </td>
                   <td>
-                    <div style={{ fontSize: 13 }}>{d.clientName}</div>
-                    <div className="font-mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>{d.matterNumber}</div>
+                    <div style={{ fontSize: 13 }}>{d.client_name || "Matter"}</div>
+                    <div className="font-mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>{d.matter_number || "—"}</div>
                   </td>
                   <td>
-                    <span className="badge badge-draft" style={{ fontSize: 10 }}>{d.category}</span>
+                    <span className="badge badge-draft" style={{ fontSize: 10 }}>{d.document_type}</span>
                   </td>
-                  <td style={{ fontSize: 12, color: "var(--text-muted)" }}>{d.uploadedAt}</td>
-                  <td className="font-mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>{d.fileSize}</td>
+                  <td className="font-mono" style={{ fontSize: 12, color: "var(--text-secondary)" }}>{d.chunk_count}</td>
+                  <td className="font-mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>{formatBytes(d.file_size)}</td>
                   <td>
                     <span className="badge badge-approved" style={{ fontSize: 10 }}>
-                      <CheckCircle size={9} /> Indexed
+                      <CheckCircle size={9} /> {d.embedding_status}
                     </span>
                   </td>
                   <td>
                     <div style={{ display: "flex", gap: 6 }}>
                       <button
-                        onClick={() => toast.success(`Viewing document ${d.title}`)}
+                        onClick={() => setPreviewDoc(d)}
                         className="btn-ghost"
-                        style={{ padding: "5px 8px", fontSize: 11 }}
+                        style={{ padding: "5px 8px", fontSize: 11, display: "flex", alignItems: "center", gap: 4 }}
+                        title="Preview extracted text"
                       >
-                        <Eye size={12} />
+                        <Eye size={12} /> View
                       </button>
                       <button
-                        onClick={() => toast.success(`Downloaded ${d.title}`)}
-                        className="btn-ghost"
-                        style={{ padding: "5px 8px", fontSize: 11 }}
+                        onClick={() => handleFlagDeviations(d)}
+                        disabled={analyzingId === d.id}
+                        className="btn-secondary"
+                        style={{ padding: "5px 9px", fontSize: 11, display: "flex", alignItems: "center", gap: 4 }}
+                        title="Run Skill 06 Deviation Flagging"
                       >
-                        <Download size={12} />
+                        <AlertTriangle size={11} color="var(--accent-gold)" />
+                        {analyzingId === d.id ? "Checking..." : "Flag Deviations"}
                       </button>
                     </div>
                   </td>
@@ -431,6 +448,47 @@ export default function DocumentsPage() {
           </tbody>
         </table>
       </div>
+
+      {/* Document Text Preview Modal */}
+      <AnimatePresence>
+        {previewDoc && (
+          <div
+            onClick={() => setPreviewDoc(null)}
+            style={{
+              position: "fixed", inset: 0, zIndex: 110,
+              background: "rgba(0, 0, 0, 0.75)", backdropFilter: "blur(4px)",
+              display: "flex", alignItems: "center", justifyContent: "center", padding: 20
+            }}
+          >
+            <motion.div
+              onClick={(e) => e.stopPropagation()}
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              className="card"
+              style={{ width: "100%", maxWidth: 680, maxHeight: "85vh", overflowY: "auto", padding: 28, position: "relative" }}
+            >
+              <button
+                onClick={() => setPreviewDoc(null)}
+                style={{ position: "absolute", top: 18, right: 18, background: "none", border: "none", color: "var(--text-muted)", cursor: "pointer" }}
+              >
+                <X size={18} />
+              </button>
+              <h2 style={{ fontSize: 18, fontWeight: 800, marginBottom: 4 }}>{previewDoc.display_name}</h2>
+              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 16 }}>
+                {previewDoc.matter_number} · {previewDoc.document_type} · {previewDoc.chunk_count} indexed chunks
+              </div>
+              <div style={{
+                background: "rgba(0,0,0,0.3)", borderRadius: 8, padding: 18,
+                fontFamily: "'IBM Plex Mono', monospace", fontSize: 12.5, lineHeight: 1.7,
+                whiteSpace: "pre-wrap", color: "var(--text-secondary)"
+              }}>
+                {previewDoc.extracted_text || "No extracted text available."}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

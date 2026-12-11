@@ -9,7 +9,20 @@ from contextlib import asynccontextmanager
 import logging
 
 from src.config import settings
-from src.api import matters, dashboard, strategy, hearings, invoices, users, ai_skills, audit
+from src.api import (
+    matters,
+    dashboard,
+    strategy,
+    hearings,
+    invoices,
+    users,
+    ai_skills,
+    audit,
+    documents,
+    clients,
+    firm,
+    judicial,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -51,6 +64,10 @@ app.include_router(invoices.router, prefix="/api/v1", tags=["Invoices"])
 app.include_router(users.router, prefix="/api/v1", tags=["Users"])
 app.include_router(ai_skills.router, prefix="/api/v1", tags=["AI Skills"])
 app.include_router(audit.router, prefix="/api/v1", tags=["Audit"])
+app.include_router(documents.router, prefix="/api/v1", tags=["Documents & RAG"])
+app.include_router(clients.router, prefix="/api/v1", tags=["Clients"])
+app.include_router(firm.router, prefix="/api/v1", tags=["Firm Operations"])
+app.include_router(judicial.router, prefix="/api/v1", tags=["Judicial & Citations"])
 
 
 @app.get("/api/health")
