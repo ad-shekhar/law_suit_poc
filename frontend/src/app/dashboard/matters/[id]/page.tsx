@@ -86,6 +86,13 @@ export default function MatterDetailPage() {
   const [newDocFile, setNewDocFile] = useState<File | null>(null);
   const [showUploadDoc, setShowUploadDoc] = useState(false);
   const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editStatus, setEditStatus] = useState("");
+  const [editCourtName, setEditCourtName] = useState("");
+  const [editCaseNo, setEditCaseNo] = useState("");
+  const [editOpposingCounsel, setEditOpposingCounsel] = useState("");
+  const [vakalatnamaData, setVakalatnamaData] = useState<any>(null);
+  const [esignComplete, setEsignComplete] = useState(false);
 
   // Filter ai outputs from the audit logs
   const aiOutputs = auditLogs.filter((log: any) => log.action.startsWith("ai_"));
@@ -226,7 +233,8 @@ export default function MatterDetailPage() {
                   >
                     {[
                       "Strategy Note", "Engagement Letter", "Preliminary Research",
-                      "Client Update Email", "Invoice Draft", "Hearing Summary"
+                      "Client Update Email", "Invoice Draft", "Hearing Summary",
+                      "Arguments Brief", "Legal Memo"
                     ].map((skill) => (
                       <button key={skill} onClick={() => triggerAI(skill)}
                         className="btn-ghost"
@@ -236,11 +244,57 @@ export default function MatterDetailPage() {
                         <Sparkles size={12} color="var(--accent-indigo)" /> {skill}
                       </button>
                     ))}
+                    <div className="divider" style={{ margin: "6px 0" }} />
+                    <button
+                      onClick={async () => {
+                        setShowGenerateMenu(false);
+                        setGeneratingAI(true);
+                        try {
+                          await api.draftPleadingBundle(matterId, "Execution & Interim Relief Application");
+                          queryClient.invalidateQueries({ queryKey: ["auditLogs", matterId] });
+                          toast.success("4-Stage Pleading Bundle drafted & verified — check AI Queue!");
+                        } catch (err: any) {
+                          toast.error(err.message || "Workflow failed");
+                        } finally {
+                          setGeneratingAI(false);
+                        }
+                      }}
+                      className="btn-ghost"
+                      style={{ width: "100%", textAlign: "left", padding: "9px 12px", fontSize: 13, display: "flex", alignItems: "center", gap: 8, color: "var(--accent-indigo)", fontWeight: 600 }}
+                    >
+                      <Brain size={12} /> 4-Agent Pleading Bundle
+                    </button>
+                    <button
+                      onClick={async () => {
+                        setShowGenerateMenu(false);
+                        try {
+                          const res = await api.generateVakalatnama(matterId);
+                          setEsignComplete(false);
+                          setVakalatnamaData(res);
+                        } catch (err: any) {
+                          toast.error(err.message || "Failed to generate Vakalatnama");
+                        }
+                      }}
+                      className="btn-ghost"
+                      style={{ width: "100%", textAlign: "left", padding: "9px 12px", fontSize: 13, display: "flex", alignItems: "center", gap: 8, color: "var(--accent-gold)", fontWeight: 600 }}
+                    >
+                      <FileText size={12} /> Vakalatnama + eSign
+                    </button>
                   </motion.div>
                 )}
               </AnimatePresence>
             </div>
-            <button className="btn-secondary" style={{ padding: "9px 14px", fontSize: 13 }}>
+            <button
+              onClick={() => {
+                setEditStatus(matter.status || "active");
+                setEditCourtName(matter.court_name || "");
+                setEditCaseNo(matter.case_number || "");
+                setEditOpposingCounsel(matter.opposing_counsel || "");
+                setShowEditModal(true);
+              }}
+              className="btn-secondary"
+              style={{ padding: "9px 14px", fontSize: 13 }}
+            >
               <Edit3 size={14} style={{ display: "inline", marginRight: 5 }} /> Edit
             </button>
           </div>
@@ -349,12 +403,33 @@ export default function MatterDetailPage() {
                   <h3 style={{ fontSize: 13, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 14 }}>
                     Next Hearing
                   </h3>
-                  <div style={{ textAlign: "center", padding: "16px", background: "rgba(79,70,229,0.08)", borderRadius: 10, border: "1px solid rgba(79,70,229,0.2)", marginBottom: 12 }}>
-                    <div style={{ fontSize: 28, fontWeight: 800, color: "var(--accent-indigo)", lineHeight: 1 }}>08</div>
-                    <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>July 2024</div>
-                    <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>Delhi High Court</div>
-                  </div>
-                  <button className="btn-secondary" style={{ width: "100%", fontSize: 13, padding: "9px" }}>
+                  {(() => {
+                    const upcoming = hearings.find((h: Hearing) => new Date(h.hearing_date) >= new Date()) || hearings[0];
+                    if (!upcoming) {
+                      return (
+                        <div style={{ textAlign: "center", padding: "16px", background: "rgba(79,70,229,0.08)", borderRadius: 10, border: "1px solid rgba(79,70,229,0.2)", marginBottom: 12 }}>
+                          <div style={{ fontSize: 13, color: "var(--text-muted)" }}>No hearings scheduled yet</div>
+                        </div>
+                      );
+                    }
+                    const hd = new Date(upcoming.hearing_date);
+                    return (
+                      <div style={{ textAlign: "center", padding: "16px", background: "rgba(79,70,229,0.08)", borderRadius: 10, border: "1px solid rgba(79,70,229,0.2)", marginBottom: 12 }}>
+                        <div style={{ fontSize: 28, fontWeight: 800, color: "var(--accent-indigo)", lineHeight: 1 }}>
+                          {String(hd.getDate()).padStart(2, "0")}
+                        </div>
+                        <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>
+                          {hd.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}
+                        </div>
+                        <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>{M_COURT}</div>
+                      </div>
+                    );
+                  })()}
+                  <button
+                    onClick={() => setShowLogHearingModal(true)}
+                    className="btn-secondary"
+                    style={{ width: "100%", fontSize: 13, padding: "9px" }}
+                  >
                     <Plus size={13} style={{ display: "inline", marginRight: 5 }} />
                     Log Hearing
                   </button>
@@ -468,10 +543,30 @@ export default function MatterDetailPage() {
                 <div className="card" style={{ padding: 18 }}>
                   <h3 style={{ fontSize: 12, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.07em", marginBottom: 12 }}>Actions</h3>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    <button className="btn-secondary" style={{ fontSize: 12, padding: "8px 12px", display: "flex", alignItems: "center", gap: 6 }}>
-                      <Download size={13} /> Download PDF
-                    </button>
-                    <button className="btn-secondary" style={{ fontSize: 12, padding: "8px 12px", display: "flex", alignItems: "center", gap: 6 }}>
+                    <a
+                      href={api.getStrategyExportUrl(matterId)}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ textDecoration: "none" }}
+                    >
+                      <button className="btn-secondary" style={{ width: "100%", fontSize: 12, padding: "8px 12px", display: "flex", alignItems: "center", gap: 6 }}>
+                        <Download size={13} /> Download / Print PDF
+                      </button>
+                    </a>
+                    <button
+                      onClick={async () => {
+                        try {
+                          toast.loading("Regenerating strategy note...", { id: "regen-strat" });
+                          await api.generateStrategy(matterId, matter.brief_facts || "Generate updated litigation strategy note.");
+                          queryClient.invalidateQueries({ queryKey: ["strategy", matterId] });
+                          toast.success("New strategy note version drafted!", { id: "regen-strat" });
+                        } catch (err: any) {
+                          toast.error(err.message || "Failed to regenerate strategy", { id: "regen-strat" });
+                        }
+                      }}
+                      className="btn-secondary"
+                      style={{ fontSize: 12, padding: "8px 12px", display: "flex", alignItems: "center", gap: 6 }}
+                    >
                       <Brain size={13} /> Regenerate (new version)
                     </button>
                   </div>
@@ -599,10 +694,12 @@ export default function MatterDetailPage() {
                           <td style={{ fontSize: 13, color: "var(--text-secondary)" }}>{format(new Date(o.created_at), "yyyy-MM-dd HH:mm")}</td>
                           <td style={{ fontSize: 13 }}>{o.user_name || <span style={{ color: "var(--text-muted)" }}>—</span>}</td>
                           <td>
-                            {status === "pending"
-                              ? <button className="btn-primary" style={{ padding: "5px 12px", fontSize: 12 }}>Review</button>
-                              : <button className="btn-ghost" style={{ padding: "5px 10px", fontSize: 12 }}>View</button>
-                            }
+                            <Link href="/dashboard/ai-queue" style={{ textDecoration: "none" }}>
+                              {status === "pending"
+                                ? <button className="btn-primary" style={{ padding: "5px 12px", fontSize: 12 }}>Review</button>
+                                : <button className="btn-ghost" style={{ padding: "5px 10px", fontSize: 12 }}>View</button>
+                              }
+                            </Link>
                           </td>
                         </tr>
                       );
@@ -879,6 +976,150 @@ export default function MatterDetailPage() {
         onClose={() => setViewingInvoice(null)}
         onUpdated={() => queryClient.invalidateQueries({ queryKey: ["invoices", matterId] })}
       />
+
+      {/* Edit Matter & Close Matter Modal */}
+      <AnimatePresence>
+        {showEditModal && (
+          <div style={{
+            position: "fixed", inset: 0, zIndex: 110,
+            background: "rgba(0,0,0,0.75)", backdropFilter: "blur(4px)",
+            display: "flex", alignItems: "center", justifyContent: "center", padding: 20
+          }}>
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              className="card"
+              style={{ width: "100%", maxWidth: 500, padding: 28, position: "relative" }}
+            >
+              <h2 style={{ fontSize: 18, fontWeight: 800, marginBottom: 16 }}>Edit Matter Details & Status</h2>
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-muted)" }}>Matter Status</label>
+                  <select className="form-input" style={{ width: "100%", marginTop: 4 }} value={editStatus} onChange={(e) => setEditStatus(e.target.value)}>
+                    <option value="intake">Intake</option>
+                    <option value="active">Active</option>
+                    <option value="pending_docs">Pending Docs</option>
+                    <option value="hearing_scheduled">Hearing Scheduled</option>
+                    <option value="arguments_pending">Arguments Pending</option>
+                    <option value="reserved_for_orders">Reserved for Orders</option>
+                    <option value="order_received">Order Received</option>
+                    <option value="closed_won">Closed (Won)</option>
+                    <option value="closed_settled">Closed (Settled)</option>
+                    <option value="closed_lost">Closed (Lost)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-muted)" }}>Court Name</label>
+                  <input className="form-input" style={{ width: "100%", marginTop: 4 }} value={editCourtName} onChange={(e) => setEditCourtName(e.target.value)} />
+                </div>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-muted)" }}>Case Number</label>
+                  <input className="form-input" style={{ width: "100%", marginTop: 4 }} value={editCaseNo} onChange={(e) => setEditCaseNo(e.target.value)} />
+                </div>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-muted)" }}>Opposing Counsel</label>
+                  <input className="form-input" style={{ width: "100%", marginTop: 4 }} value={editOpposingCounsel} onChange={(e) => setEditOpposingCounsel(e.target.value)} />
+                </div>
+
+                <div style={{ marginTop: 8, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await api.runAiSkill("skill_13_matter_close", matterId, {});
+                      queryClient.invalidateQueries({ queryKey: ["auditLogs", matterId] });
+                      toast.success("Matter Close Summary (Skill 13) queued for review!");
+                    }}
+                    className="btn-secondary"
+                    style={{ padding: "8px 12px", fontSize: 12 }}
+                  >
+                    Run Close Summary
+                  </button>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button onClick={() => setShowEditModal(false)} className="btn-secondary" style={{ padding: "8px 14px" }}>Cancel</button>
+                    <button
+                      onClick={async () => {
+                        try {
+                          await api.updateMatter(matterId, {
+                            status: editStatus,
+                            court_name: editCourtName,
+                            case_number: editCaseNo,
+                            opposing_counsel: editOpposingCounsel,
+                          });
+                          queryClient.invalidateQueries({ queryKey: ["matter", matterId] });
+                          queryClient.invalidateQueries({ queryKey: ["auditLogs", matterId] });
+                          setShowEditModal(false);
+                          toast.success("Matter updated!");
+                        } catch (err: any) {
+                          toast.error(err.message || "Update failed");
+                        }
+                      }}
+                      className="btn-primary"
+                      style={{ padding: "8px 18px" }}
+                    >
+                      Save Changes
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Vakalatnama & Aadhaar eSign Modal */}
+      <AnimatePresence>
+        {vakalatnamaData && (
+          <div style={{
+            position: "fixed", inset: 0, zIndex: 110,
+            background: "rgba(0,0,0,0.75)", backdropFilter: "blur(4px)",
+            display: "flex", alignItems: "center", justifyContent: "center", padding: 20
+          }}>
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              className="card"
+              style={{ width: "100%", maxWidth: 740, maxHeight: "90vh", overflowY: "auto", padding: 28 }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+                <div>
+                  <h2 style={{ fontSize: 19, fontWeight: 800 }}>Vakalatnama & Digital Execution</h2>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{vakalatnamaData.provider}</div>
+                </div>
+                <span className={`badge ${esignComplete ? "badge-approved" : "badge-pending"}`}>
+                  {esignComplete ? "Signed via Aadhaar eSign" : "Ready for eSign"}
+                </span>
+              </div>
+
+              <div
+                style={{ borderRadius: 8, overflow: "hidden", marginBottom: 18, border: "1px solid var(--border)" }}
+                dangerouslySetInnerHTML={{ __html: vakalatnamaData.vakalatnama_html }}
+              />
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+                <button onClick={() => setVakalatnamaData(null)} className="btn-secondary" style={{ padding: "9px 16px" }}>
+                  Close
+                </button>
+                {!esignComplete && (
+                  <button
+                    onClick={async () => {
+                      await api.completeEsign(vakalatnamaData.esign_id, M_CLIENT);
+                      setEsignComplete(true);
+                      queryClient.invalidateQueries({ queryKey: ["auditLogs", matterId] });
+                      toast.success("Aadhaar eSign completed & audit-logged!");
+                    }}
+                    className="btn-primary"
+                    style={{ padding: "9px 18px" }}
+                  >
+                    Execute Aadhaar eSign
+                  </button>
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

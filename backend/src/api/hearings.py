@@ -5,13 +5,14 @@ Hearings Router — LegalOS Backend
 """
 import logging
 logger = logging.getLogger(__name__)
-from fastapi import APIRouter, HTTPException, Header
+from fastapi import APIRouter, Depends, HTTPException
 from typing import Optional, List
 from datetime import datetime
 import uuid
 import json
 from ..db.supabase import get_db
 from ..db import memory_db
+from ..middleware.auth import get_current_user_id
 from ..services.ai_skills import skill_runner
 from ..models import SkillName, AIReviewStatus
 
@@ -72,13 +73,11 @@ async def get_matter_hearings(matter_id: str):
 async def log_hearing(
     matter_id: str,
     payload: dict,
-    user_id: Optional[str] = Header(None, alias="X-User-Id")
+    user_id: str = Depends(get_current_user_id)
 ):
     """
     Log a hearing (Path C) and automatically trigger AI Skill 12 to draft client update.
     """
-    if not user_id:
-        raise HTTPException(status_code=400, detail="Missing X-User-Id header")
 
     db = get_db()
     matter = None
@@ -231,13 +230,11 @@ async def log_hearing(
 @router.post("/hearings/{hearing_id}/client-update/approve")
 async def approve_client_update(
     hearing_id: str,
-    user_id: Optional[str] = Header(None, alias="X-User-Id")
+    user_id: str = Depends(get_current_user_id)
 ):
     """
     Approve and mark the client update email as sent.
     """
-    if not user_id:
-        raise HTTPException(status_code=400, detail="Missing X-User-Id header")
 
     db = get_db()
     sent_time = datetime.now(timezone.utc).isoformat()

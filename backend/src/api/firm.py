@@ -7,11 +7,11 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from ..config import settings
 from ..db import memory_db
-from ..middleware.auth import get_password_hash
+from ..middleware.auth import get_optional_user_id, get_password_hash
 from ..services.ai_skills import skill_runner
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ async def list_team_members():
 @router.post("/team/invite")
 async def invite_team_member(
     payload: dict,
-    user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    user_id: Optional[str] = Depends(get_optional_user_id),
 ):
     """Invite / add a new firm team member."""
     full_name = (payload.get("full_name") or payload.get("name") or "").strip()
@@ -93,7 +93,7 @@ async def invite_team_member(
 async def update_team_member(
     member_id: str,
     payload: dict,
-    user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    user_id: Optional[str] = Depends(get_optional_user_id),
 ):
     """Update team member role or active status."""
     member = next((u for u in memory_db.USERS if u["id"] == member_id), None)
@@ -135,7 +135,7 @@ async def get_firm_settings():
 @router.put("/settings")
 async def update_firm_settings(
     payload: dict,
-    user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    user_id: Optional[str] = Depends(get_optional_user_id),
 ):
     """Update firm configuration and live AI runner settings."""
     firm = memory_db.FIRMS[0]

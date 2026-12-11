@@ -5,13 +5,15 @@ Strategy Notes Router — LegalOS Backend
 """
 import logging
 logger = logging.getLogger(__name__)
-from fastapi import APIRouter, HTTPException, Header
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import HTMLResponse
 from typing import Optional
 from datetime import datetime
 import uuid
 import json
 from ..db.supabase import get_db
 from ..db import memory_db
+from ..middleware.auth import get_current_user_id
 from ..services.ai_skills import skill_runner
 from ..models import SkillName, AIReviewStatus
 
@@ -52,14 +54,12 @@ async def get_strategy_note(matter_id: str):
 async def generate_strategy_note(
     matter_id: str,
     payload: dict,
-    user_id: Optional[str] = Header(None, alias="X-User-Id")
+    user_id: str = Depends(get_current_user_id)
 ):
     """
     Trigger AI Skill 03: Generate Strategy Note from transcript.
     Saves a draft strategy note and returns it.
     """
-    if not user_id:
-        raise HTTPException(status_code=400, detail="Missing X-User-Id header")
         
     transcript = payload.get("discussion_transcript")
     if not transcript:
@@ -185,14 +185,12 @@ async def generate_strategy_note(
 @router.post("/matters/{matter_id}/strategy/lock")
 async def lock_strategy_note(
     matter_id: str,
-    user_id: Optional[str] = Header(None, alias="X-User-Id")
+    user_id: str = Depends(get_current_user_id)
 ):
     """
     Lock the current strategy note, making it immutable and generating the archive PDF.
     Updates the matter status to 'active'.
     """
-    if not user_id:
-        raise HTTPException(status_code=400, detail="Missing X-User-Id header")
 
     db = get_db()
     locked_at = datetime.now(timezone.utc).isoformat()
@@ -276,3 +274,58 @@ async def lock_strategy_note(
     )
 
     return note
+
+
+@router.get("/matters/{matter_id}/strategy/export", response_class=HTMLResponse)
+async def export_strategy_note_html(matter_id: str):
+    """Render an archival, print-ready Strategy Note HTML document."""
+    matter = next((m for m in memory_db.MATTERS if m["id"] == matter_id), None)
+    note = next((n for n in memory_db.STRATEGY_NOTES if n["matter_id"] == matter_id), None)
+    if not note:
+        raise HTTPException(status_code=404, detail="Strategy note not found")
+
+    client_name = matter.get("client_name") if matter else matter_id
+    matter_no = matter.get("matter_number") if matter else matter_id
+    court_name = matter.get("court_name") if matter else "Court"
+
+    args_html = "".join(f"<li>{a}</li>" for a in (note.get("key_arguments") or []))
+    actions_html = "".join(f"<li>{a}</li>" for a in (note.get("next_actions") or []))
+    risks_html = "".join(
+        f"<li><strong>[{r.get('severity', 'medium').upper()}] {r.get('risk')}</strong> — Mitigation: {r.get('mitigation')}</li>"
+        for r in (note.get("risks") or [])
+    )
+
+    html = f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Strategy Note — {matter_no}</title>
+<style>
+  body {{ font-family: Georgia, serif; max-width: 800px; margin: 40px auto; color: #111827; line-height: 1.65; padding: 0 24px; }}
+  h1 {{ color: #1e3a5f; margin-bottom: 4px; }}
+  .meta {{ color: #6b7280; font-size: 13px; border-bottom: 2px solid #e5e7eb; padding-bottom: 14px; margin-bottom: 24px; }}
+  h2 {{ font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; color: #4f46e5; margin-top: 24px; }}
+  .seal {{ margin-top: 32px; padding: 12px 16px; background: #fef3c7; border: 1px solid #f59e0b; border-radius: 6px; font-size: 12px; }}
+  @media print {{ button {{ display: none; }} }}
+</style>
+</head>
+<body>
+  <button onclick="window.print()" style="float:right;padding:8px 14px;background:#4f46e5;color:white;border:none;border-radius:6px;cursor:pointer;">Print / Save PDF</button>
+  <h1>LegalOS — Strategy Note (v{note.get('version', 1)})</h1>
+  <div class="meta"><strong>Matter:</strong> {matter_no} · <strong>Client:</strong> {client_name} · <strong>Forum:</strong> {court_name}</div>
+  <h2>1. Legal Position</h2>
+  <p>{note.get('legal_position') or '—'}</p>
+  <h2>2. Key Arguments</h2>
+  <ul>{args_html or '<li>—</li>'}</ul>
+  <h2>3. Risk Assessment</h2>
+  <ul>{risks_html or '<li>—</li>'}</ul>
+  <h2>4. Recommended Strategy</h2>
+  <p>{note.get('recommended_strategy') or '—'}</p>
+  <h2>5. Next Actions</h2>
+  <ul>{actions_html or '<li>—</li>'}</ul>
+  <div class="seal">
+    <strong>Human Generated, AI Assisted</strong> · Lock Status: {"LOCKED (Immutable Archive)" if note.get("is_locked") else "DRAFT"} · Fee Estimate: {note.get("fee_estimate") or "Standard Schedule"}
+  </div>
+</body>
+</html>"""
+    return HTMLResponse(content=html)

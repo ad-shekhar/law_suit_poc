@@ -12,10 +12,11 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pypdf import PdfReader
 
 from ..db import memory_db
+from ..middleware.auth import get_optional_user_id
 from ..models import SkillName
 from ..services.ai_skills import skill_runner
 from ..services.citation_verifier import verify_citations_in_text
@@ -66,7 +67,7 @@ async def fetch_daily_cause_list(court: Optional[str] = None):
 @router.post("/judicial/cause-list/import")
 async def import_cause_list_item(
     payload: dict,
-    user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    user_id: Optional[str] = Depends(get_optional_user_id),
 ):
     """Import a matched Cause List entry directly as a Path A Hearing record."""
     matter_id = payload.get("matter_id")
@@ -115,7 +116,7 @@ async def analyze_court_order(
     matter_id: str = Form(...),
     order_text: Optional[str] = Form(None),
     file: Optional[UploadFile] = File(None),
-    user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    user_id: Optional[str] = Depends(get_optional_user_id),
 ):
     """
     Path B: Upload a Court Order PDF or paste text -> Extract text -> Run Skill 10 (Order Analysis)
@@ -200,7 +201,7 @@ async def analyze_court_order(
 @router.post("/citations/verify")
 async def verify_citations(
     payload: dict,
-    user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    user_id: Optional[str] = Depends(get_optional_user_id),
 ):
     """Verify Indian legal citations in arbitrary text."""
     text = payload.get("text") or ""

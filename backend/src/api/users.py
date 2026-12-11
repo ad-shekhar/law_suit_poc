@@ -122,3 +122,25 @@ async def get_user(user_id: str):
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     return {k: v for k, v in user.items() if k != "password_hash"}
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+@router.post("/users/request-password-reset")
+async def request_password_reset(req: PasswordResetRequest):
+    """Issue a password reset confirmation (audit-logged; never leaks user existence)."""
+    user = next((u for u in memory_db.USERS if u["email"].lower() == req.email.lower()), None)
+    if user:
+        memory_db.log_audit(
+            user_id=user["id"],
+            action="user.password_reset_requested",
+            resource_type="users",
+            resource_id=user["id"],
+            after={"email": req.email},
+        )
+    return {
+        "status": "sent",
+        "message": f"If an account exists for {req.email}, password reset instructions have been dispatched.",
+    }

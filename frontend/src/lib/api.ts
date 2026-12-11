@@ -83,6 +83,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ email, password }),
     }),
+  requestPasswordReset: (email: string) =>
+    apiRequest<{ status: string; message: string }>("/api/v1/users/request-password-reset", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
     
   getUsers: () => apiRequest<User[]>("/api/v1/users"),
   
@@ -111,6 +116,11 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ status }),
     }),
+  updateMatter: (id: string, data: Partial<Matter>) =>
+    apiRequest<Matter>(`/api/v1/matters/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
 
   // Dashboard
   getDashboardSummary: () => apiRequest<DashboardSummary>("/api/v1/dashboard/summary"),
@@ -127,6 +137,28 @@ export const api = {
   lockStrategy: (matterId: string) =>
     apiRequest(`/api/v1/matters/${matterId}/strategy/lock`, {
       method: "POST",
+    }),
+  getStrategyExportUrl: (matterId: string) =>
+    `${BACKEND_URL}/api/v1/matters/${matterId}/strategy/export`,
+
+  // Multi-Agent Workflows & Vakalatnama eSign
+  draftPleadingBundle: (matterId: string, petitionType?: string) =>
+    apiRequest("/api/v1/workflows/draft-pleading", {
+      method: "POST",
+      body: JSON.stringify({ matter_id: matterId, petition_type: petitionType || "Execution & Interim Relief Application" }),
+    }),
+  generateVakalatnama: (matterId: string) =>
+    apiRequest<{ esign_id: string; matter_id: string; esign_status: string; provider: string; vakalatnama_html: string }>(
+      "/api/v1/workflows/vakalatnama",
+      {
+        method: "POST",
+        body: JSON.stringify({ matter_id: matterId }),
+      }
+    ),
+  completeEsign: (esignId: string, signerName?: string) =>
+    apiRequest(`/api/v1/workflows/esign/${esignId}/complete`, {
+      method: "POST",
+      body: JSON.stringify({ signer_name: signerName }),
     }),
 
   // Hearings

@@ -6,13 +6,14 @@ Handles running generic AI skills and reviewing draft AI outputs.
 """
 import logging
 logger = logging.getLogger(__name__)
-from fastapi import APIRouter, HTTPException, Header
+from fastapi import APIRouter, Depends, HTTPException
 from typing import Optional, List, cast, Dict, Any
 from datetime import datetime
 import uuid
 import json
 from ..db.supabase import get_db
 from ..db import memory_db
+from ..middleware.auth import get_current_user_id
 from ..services.ai_skills import skill_runner
 from ..models import SkillName, AIReviewStatus
 
@@ -53,13 +54,11 @@ async def get_review_queue():
 @router.post("/ai-skills/run")
 async def run_ai_skill(
     payload: dict,
-    user_id: Optional[str] = Header(None, alias="X-User-Id")
+    user_id: str = Depends(get_current_user_id)
 ):
     """
     Run an arbitrary AI skill. Saves the result as a pending review and returns it.
     """
-    if not user_id:
-        raise HTTPException(status_code=400, detail="Missing X-User-Id header")
 
     skill_str = payload.get("skill_name")
     input_data = payload.get("input_data", {})
@@ -192,13 +191,11 @@ async def run_ai_skill(
 async def review_ai_output(
     output_id: str,
     payload: dict,
-    user_id: Optional[str] = Header(None, alias="X-User-Id")
+    user_id: str = Depends(get_current_user_id)
 ):
     """
     Approve, Reject or Modify a draft AI output.
     """
-    if not user_id:
-        raise HTTPException(status_code=400, detail="Missing X-User-Id header")
 
     status = payload.get("review_status")
     final_output = payload.get("final_output")

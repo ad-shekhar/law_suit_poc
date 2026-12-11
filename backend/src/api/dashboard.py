@@ -3,21 +3,20 @@ Dashboard Router — LegalOS Backend
 """
 import logging
 logger = logging.getLogger(__name__)
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from typing import Optional, List, Dict, Any, cast
 from datetime import datetime, date
 from ..db.supabase import get_db
 from ..db import memory_db
+from ..middleware.auth import get_current_user_id, get_optional_user_id
 
 router = APIRouter()
 
 @router.get("/dashboard/summary")
-async def get_dashboard_summary(user_id: Optional[str] = Header(None, alias="X-User-Id")):
+async def get_dashboard_summary(user_id: str = Depends(get_current_user_id)):
     """
     Get aggregated dashboard stats depending on user role.
     """
-    if not user_id:
-        raise HTTPException(status_code=400, detail="Missing X-User-Id header")
 
     db = get_db()
     
@@ -81,7 +80,13 @@ async def get_dashboard_summary(user_id: Optional[str] = Header(None, alias="X-U
         matters_assigned = [m for m in matters if m["assigned_associate_id"] == user_id]
         hearings_assigned = [h for h in hearings if any(m["id"] == h["matter_id"] for m in matters_assigned)]
     elif role == "client":
-        matters_assigned = [m for m in matters if m["client_email"] == user_email]
+        u_email = user_email.lower()
+        u_name = (user.get("full_name") or "").lower() if user else ""
+        matters_assigned = [
+            m for m in matters
+            if (m.get("client_email") or "").lower() == u_email
+            or (u_name and u_name in (m.get("client_name") or "").lower())
+        ]
         hearings_assigned = [h for h in hearings if any(m["id"] == h["matter_id"] for m in matters_assigned)]
     else:
         matters_assigned = matters
@@ -174,7 +179,7 @@ async def get_dashboard_summary(user_id: Optional[str] = Header(None, alias="X-U
 
 
 @router.get("/dashboard/hearings/today")
-async def get_today_hearings(user_id: Optional[str] = Header(None, alias="X-User-Id")):
+async def get_today_hearings(user_id: Optional[str] = Depends(get_optional_user_id)):
     """Get all hearings listed for today."""
     db = get_db()
     hearings = []
@@ -217,7 +222,7 @@ async def get_today_hearings(user_id: Optional[str] = Header(None, alias="X-User
 
 
 @router.get("/dashboard/ai-queue")
-async def get_ai_queue(user_id: Optional[str] = Header(None, alias="X-User-Id")):
+async def get_ai_queue(user_id: Optional[str] = Depends(get_optional_user_id)):
     """Get pending AI reviews."""
     db = get_db()
     ai_outputs = []

@@ -5,12 +5,13 @@ Matters Router — LegalOS Backend
 """
 import logging
 logger = logging.getLogger(__name__)
-from fastapi import APIRouter, HTTPException, Query, Header
+from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import List, Optional
 from datetime import datetime
 import uuid
 from ..db.supabase import get_db
 from ..db import memory_db
+from ..middleware.auth import get_optional_user_id
 from ..models import Matter, MatterStatus, CaseType, CourtType
 
 router = APIRouter()
@@ -21,7 +22,7 @@ async def list_matters(
     case_type: Optional[str] = None,
     court: Optional[str] = None,
     search: Optional[str] = None,
-    user_id: Optional[str] = Header(None, alias="X-User-Id")
+    user_id: Optional[str] = Depends(get_optional_user_id)
 ):
     """
     List matters with filtering and search.
@@ -91,7 +92,13 @@ async def list_matters(
     if user_id and role == "client":
         user = next((u for u in memory_db.USERS if u["id"] == user_id), None)
         if user:
-            data = [m for m in data if m["client_email"] == user["email"]]
+            u_email = (user.get("email") or "").lower()
+            u_name = (user.get("full_name") or "").lower()
+            data = [
+                m for m in data
+                if (m.get("client_email") or "").lower() == u_email
+                or (u_name and u_name in (m.get("client_name") or "").lower())
+            ]
     elif user_id and role == "associate":
         data = [m for m in data if m["assigned_associate_id"] == user_id]
         
@@ -134,7 +141,7 @@ async def get_matter(matter_id: str):
 
 
 @router.post("/matters")
-async def create_matter(matter: dict, user_id: Optional[str] = Header(None, alias="X-User-Id")):
+async def create_matter(matter: dict, user_id: Optional[str] = Depends(get_optional_user_id)):
     """Create a new matter."""
     # Generate auto-incrementing/custom matter number
     year = datetime.now(timezone.utc).year
@@ -230,7 +237,7 @@ async def create_matter(matter: dict, user_id: Optional[str] = Header(None, alia
 async def update_matter_status(
     matter_id: str,
     payload: dict,
-    user_id: Optional[str] = Header(None, alias="X-User-Id")
+    user_id: Optional[str] = Depends(get_optional_user_id)
 ):
     """Update matter properties (such as status)."""
     db = get_db()

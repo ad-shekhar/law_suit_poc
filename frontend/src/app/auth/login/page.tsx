@@ -133,7 +133,12 @@ export default function LoginPage() {
           </div>
 
           <div className="form-group">
-            <label className="form-label">Password</label>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+              <label className="form-label" style={{ marginBottom: 0 }}>Password</label>
+              <Link href="/auth/reset-password" style={{ fontSize: 12, color: "var(--accent-indigo)", textDecoration: "none" }}>
+                Forgot password?
+              </Link>
+            </div>
             <div style={{ position: "relative" }}>
               <Lock size={16} style={{
                 position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)",

@@ -4,7 +4,7 @@ Audit Logs Router — LegalOS Backend
 """
 import logging
 logger = logging.getLogger(__name__)
-from fastapi import APIRouter, HTTPException, Query, Header
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from typing import Optional, List, Dict, Any, cast
 import io
@@ -12,6 +12,7 @@ import csv
 from datetime import datetime, timezone
 from ..db.supabase import get_db
 from ..db import memory_db
+from ..middleware.auth import get_optional_user_id
 
 router = APIRouter()
 
@@ -20,7 +21,7 @@ async def list_audit_logs(
     matter_id: Optional[str] = None,
     action: Optional[str] = None,
     limit: int = 100,
-    user_id: Optional[str] = Header(None, alias="X-User-Id")
+    user_id: Optional[str] = Depends(get_optional_user_id)
 ):
     """
     List audit logs with optional filters.
@@ -73,7 +74,7 @@ async def list_audit_logs(
 @router.get("/audit/export")
 async def export_audit_logs(
     matter_id: Optional[str] = None,
-    user_id: Optional[str] = Header(None, alias="X-User-Id")
+    user_id: Optional[str] = Depends(get_optional_user_id)
 ):
     """
     Export audit logs as a downloadable CSV stream.

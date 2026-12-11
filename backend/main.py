@@ -22,6 +22,7 @@ from src.api import (
     clients,
     firm,
     judicial,
+    workflows,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -68,6 +69,7 @@ app.include_router(documents.router, prefix="/api/v1", tags=["Documents & RAG"])
 app.include_router(clients.router, prefix="/api/v1", tags=["Clients"])
 app.include_router(firm.router, prefix="/api/v1", tags=["Firm Operations"])
 app.include_router(judicial.router, prefix="/api/v1", tags=["Judicial & Citations"])
+app.include_router(workflows.router, prefix="/api/v1", tags=["Multi-Agent Workflows"])
 
 
 @app.get("/api/health")

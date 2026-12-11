@@ -6,11 +6,12 @@ import uuid
 import json
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List
-from fastapi import APIRouter, HTTPException, Header
+from fastapi import APIRouter, Depends, HTTPException
 
 from ..config import settings
 from ..db.supabase import get_db
 from ..db import memory_db
+from ..middleware.auth import get_current_user_id
 from ..services.ai_skills import skill_runner
 from ..models import SkillName, InvoiceStatus
 
@@ -73,13 +74,11 @@ async def get_matter_invoices(matter_id: str):
 async def create_invoice(
     matter_id: str,
     payload: dict,
-    user_id: Optional[str] = Header(None, alias="X-User-Id")
+    user_id: str = Depends(get_current_user_id)
 ):
     """
     Create a milestone and generate an AI invoice draft.
     """
-    if not user_id:
-        raise HTTPException(status_code=400, detail="Missing X-User-Id header")
 
     amount = float(payload.get("amount", 0))
     milestone_name = payload.get("milestone_name", "Consultation Fee")
@@ -178,13 +177,11 @@ async def create_invoice(
 @router.post("/invoices/{invoice_id}/approve")
 async def approve_invoice(
     invoice_id: str,
-    user_id: Optional[str] = Header(None, alias="X-User-Id")
+    user_id: str = Depends(get_current_user_id)
 ):
     """
     Approve an invoice draft and change status to 'sent' or 'approved'.
     """
-    if not user_id:
-        raise HTTPException(status_code=400, detail="Missing X-User-Id header")
 
     db = get_db()
     approved_at = datetime.now(timezone.utc).isoformat()
@@ -243,11 +240,9 @@ async def approve_invoice(
 async def mark_invoice_paid(
     invoice_id: str,
     payload: Optional[dict] = None,
-    user_id: Optional[str] = Header(None, alias="X-User-Id")
+    user_id: str = Depends(get_current_user_id)
 ):
     """Mark a sent/approved invoice as paid with payment reference."""
-    if not user_id:
-        raise HTTPException(status_code=400, detail="Missing X-User-Id header")
 
     payment_ref = (payload or {}).get("payment_reference") or f"TXN-{str(uuid.uuid4())[:8].upper()}"
     paid_at = datetime.now(timezone.utc)

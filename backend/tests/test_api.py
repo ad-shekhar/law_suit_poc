@@ -315,3 +315,76 @@ def test_invoice_mark_paid():
     assert paid_res.json()["status"] == "paid"
     assert paid_res.json()["payment_reference"] == "UTR-TEST-9988"
 
+
+def test_bearer_jwt_auth_password_reset_and_client_portal():
+    """Verify Authorization: Bearer JWT works without X-User-Id, plus password reset and client role scoping."""
+    login_res = client.post(
+        "/api/v1/users/login",
+        json={"email": "client@legalos.dev", "password": "demo1234"},
+    )
+    assert login_res.status_code == 200
+    token = login_res.json()["token"]
+
+    # Call protected endpoint using ONLY Bearer token (no X-User-Id)
+    sum_res = client.get("/api/v1/dashboard/summary", headers={"Authorization": f"Bearer {token}"})
+    assert sum_res.status_code == 200
+    assert sum_res.json()["role"] == "client"
+
+    # Client sees their own matter via Bearer token
+    m_res = client.get("/api/v1/matters", headers={"Authorization": f"Bearer {token}"})
+    assert m_res.status_code == 200
+    assert len(m_res.json()) >= 1
+    assert any("Rajesh Kumar" in m["client_name"] for m in m_res.json())
+
+    # Password reset request
+    reset_res = client.post(
+        "/api/v1/users/request-password-reset",
+        json={"email": "founder@legalos.dev"},
+    )
+    assert reset_res.status_code == 200
+    assert reset_res.json()["status"] == "sent"
+
+
+def test_multi_agent_pleading_vakalatnama_and_strategy_export():
+    """Verify 4-stage pleading bundle workflow, Vakalatnama + eSign, and Strategy export HTML."""
+    login_res = client.post(
+        "/api/v1/users/login",
+        json={"email": "founder@legalos.dev", "password": "demo1234"},
+    )
+    token = login_res.json()["token"]
+    auth_headers = {"Authorization": f"Bearer {token}"}
+
+    # 1. 4-Stage Pleading Pipeline
+    wf_res = client.post(
+        "/api/v1/workflows/draft-pleading",
+        json={"matter_id": "m1-rajesh-kumar", "petition_type": "Section 9 Interim Application"},
+        headers=auth_headers,
+    )
+    assert wf_res.status_code == 200
+    wf_data = wf_res.json()
+    assert len(wf_data["stages"]) == 4
+    assert wf_data["human_review_required"] is True
+
+    # 2. Vakalatnama + Aadhaar eSign
+    vak_res = client.post(
+        "/api/v1/workflows/vakalatnama",
+        json={"matter_id": "m1-rajesh-kumar"},
+        headers=auth_headers,
+    )
+    assert vak_res.status_code == 200
+    esign_id = vak_res.json()["esign_id"]
+    assert "VAKALATNAMA" in vak_res.json()["vakalatnama_html"]
+
+    sign_res = client.post(
+        f"/api/v1/workflows/esign/{esign_id}/complete",
+        json={"signer_name": "Rajesh Kumar"},
+        headers=auth_headers,
+    )
+    assert sign_res.status_code == 200
+    assert sign_res.json()["esign_status"] == "signed"
+
+    # 3. Strategy Note Export HTML
+    exp_res = client.get("/api/v1/matters/m1-rajesh-kumar/strategy/export")
+    assert exp_res.status_code == 200
+    assert "Strategy Note" in exp_res.text
+

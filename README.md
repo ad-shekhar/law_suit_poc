@@ -147,11 +147,11 @@ law_suit_poc/
 ## 📊 Build Checkpoints
 
 - [x] Checkpoint 1: Foundation + Design System
-- [ ] Checkpoint 2: Database + Matter Intake
-- [ ] Checkpoint 3: Dual-Role Dashboard
-- [ ] Checkpoint 4: AI Skills Pipeline + Strategy Note
-- [ ] Checkpoint 5: Hearing Management + Invoices
-- [ ] Checkpoint 6: Audit Trail + Landing Page
+- [x] Checkpoint 2: Database Layer + AI Matter Intake
+- [x] Checkpoint 3: Role-Differentiated Dashboard & Client Portal
+- [x] Checkpoint 4: All 13 AI Skills + Strategy Note + Citation Guard
+- [x] Checkpoint 5: Hearing Management (Paths A/B/C) + GST Invoices
+- [x] Checkpoint 6: Audit Trail, Document RAG, Multi-Agent Workflows & Landing Page
 
 ---
 

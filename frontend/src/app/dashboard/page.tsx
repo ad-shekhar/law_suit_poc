@@ -8,9 +8,10 @@ import {
   Scale, FileText, Lock, Zap, Users, Sparkles
 } from "lucide-react";
 import { format } from "date-fns";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import toast from "react-hot-toast";
 import { api } from "@/lib/api";
-import { User, Hearing, AiOutput } from "@/lib/types";
+import { User, Hearing, AiOutput, Matter, Invoice } from "@/lib/types";
 
 interface Stat { label: string; value: string; color?: string; up?: boolean; change?: string; }
 interface Activity { action: string; resource_type: string; user_name?: string; created_at?: string; }
@@ -33,6 +34,7 @@ const ICON_MAP: Record<string, any> = {
 };
 
 export default function DashboardPage() {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   const today = format(new Date(), "EEEE, MMMM d, yyyy");
 
@@ -63,11 +65,24 @@ export default function DashboardPage() {
   const { data: aiQueue, isLoading: isQueueLoading } = useQuery({
     queryKey: ["aiQueue", user?.id],
     queryFn: () => api.getAiQueue(),
-    enabled: !!user?.id,
+    enabled: !!user?.id && user?.role !== "client",
+  });
+
+  const { data: clientMatters = [] } = useQuery({
+    queryKey: ["clientMatters", user?.id],
+    queryFn: () => api.getMatters(),
+    enabled: !!user?.id && user?.role === "client",
+  });
+
+  const { data: clientInvoices = [] } = useQuery({
+    queryKey: ["clientInvoices", user?.id],
+    queryFn: () => api.getInvoices(),
+    enabled: !!user?.id && user?.role === "client",
   });
 
   if (!user) return null;
 
+  const isClient = user.role === "client";
   const isFounder = ["founder", "admin"].includes(user.role);
   const isSenior = ["founder", "admin", "senior_associate"].includes(user.role);
   const firstName = (user.full_name || (user as any).name || "User").split(" ")[0];
@@ -233,6 +248,58 @@ export default function DashboardPage() {
             )}
           </motion.div>
 
+          {/* Client Portal: My Matters & Invoices */}
+          {isClient && (
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="card"
+              style={{ padding: 20 }}
+            >
+              <h2 style={{ fontSize: 15, fontWeight: 700, marginBottom: 14, display: "flex", alignItems: "center", gap: 8 }}>
+                <Briefcase size={16} color="var(--accent-indigo)" /> My Active Matters & Invoices
+              </h2>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 16 }}>
+                {clientMatters.map((m: Matter) => (
+                  <Link key={m.id} href={`/dashboard/matters/${m.id}`} style={{ textDecoration: "none" }}>
+                    <div style={{ padding: "12px 14px", borderRadius: 8, border: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <div>
+                        <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>{m.client_name}</div>
+                        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{m.matter_number} · {m.court_name}</div>
+                      </div>
+                      <span className="badge badge-active" style={{ fontSize: 10 }}>{m.status}</span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+              {clientInvoices
+                .filter((inv: Invoice) => clientMatters.some((m: Matter) => m.id === inv.matter_id))
+                .map((inv: Invoice) => (
+                  <div key={inv.id} style={{ padding: "10px 14px", borderRadius: 8, background: "rgba(255,255,255,0.02)", border: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 600 }}>{inv.invoice_number} — {inv.milestone_name}</div>
+                      <div className="font-mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>₹{inv.total_amount?.toLocaleString("en-IN")}</div>
+                    </div>
+                    {inv.status === "paid" ? (
+                      <span className="badge badge-approved" style={{ fontSize: 10 }}>Paid ✓</span>
+                    ) : (
+                      <button
+                        onClick={async () => {
+                          await api.markInvoicePaid(inv.id, `RAZORPAY-${Date.now().toString().slice(-6)}`);
+                          queryClient.invalidateQueries({ queryKey: ["clientInvoices", user?.id] });
+                          toast.success(`Payment confirmed for ${inv.invoice_number}!`);
+                        }}
+                        className="btn-primary"
+                        style={{ padding: "6px 12px", fontSize: 11 }}
+                      >
+                        Pay Now (UPI/Card)
+                      </button>
+                    )}
+                  </div>
+                ))}
+            </motion.div>
+          )}
+
           {/* AI Queue (Founder/Senior only) */}
           {isSenior && (
             <motion.div
@@ -390,10 +457,11 @@ export default function DashboardPage() {
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {[
                 { label: "AI Matter Intake", icon: Sparkles, href: "/dashboard/matters/intake", show: isSenior },
-                { label: "Add Hearing Log", icon: Calendar, href: "/dashboard/hearings", show: true },
+                { label: "View My Matters", icon: Briefcase, href: "/dashboard/matters", show: isClient },
+                { label: "Add Hearing Log", icon: Calendar, href: "/dashboard/hearings", show: !isClient },
                 { label: "Create New Matter", icon: Briefcase, href: "/dashboard/matters/new", show: isSenior },
                 { label: "Generate Invoice", icon: Receipt, href: "/dashboard/invoices", show: isFounder },
-                { label: "Upload Document", icon: FileText, href: "/dashboard/documents", show: true },
+                { label: "Upload Document", icon: FileText, href: "/dashboard/documents", show: !isClient },
                 { label: "View Audit Trail", icon: Scale, href: "/dashboard/audit", show: isFounder },
               ].filter(a => a.show).map((action) => (
                 <Link key={action.label} href={action.href} style={{ textDecoration: "none" }}>

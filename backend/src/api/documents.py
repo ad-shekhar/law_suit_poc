@@ -11,12 +11,13 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pypdf import PdfReader
 
 from ..config import settings
 from ..db import memory_db
 from ..db.supabase import get_db
+from ..middleware.auth import get_optional_user_id
 from ..models import SkillName
 from ..services.ai_skills import skill_runner
 
@@ -152,7 +153,7 @@ async def upload_document(
     is_confidential: bool = Form(False),
     raw_text: Optional[str] = Form(None),
     file: Optional[UploadFile] = File(None),
-    user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    user_id: Optional[str] = Depends(get_optional_user_id),
 ):
     """Upload a document file (PDF/TXT) or raw text, extract chunks, and index for RAG."""
     doc_id = str(uuid.uuid4())
@@ -236,7 +237,7 @@ async def upload_document(
 @router.post("/documents/query")
 async def query_documents_rag(
     payload: dict,
-    user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    user_id: Optional[str] = Depends(get_optional_user_id),
 ):
     """
     RAG Search over indexed matter documents using chunk scoring + AI Skill 05.
@@ -328,7 +329,7 @@ async def query_documents_rag(
 @router.post("/documents/{doc_id}/analyze-deviations")
 async def analyze_document_deviations(
     doc_id: str,
-    user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    user_id: Optional[str] = Depends(get_optional_user_id),
 ):
     """Run Skill 06 (Deviation Flagging) against a specific document's text."""
     doc = next((d for d in memory_db.DOCUMENTS if d["id"] == doc_id), None)

@@ -7,10 +7,11 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from ..config import settings
 from ..db import memory_db
+from ..middleware.auth import get_optional_user_id
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -74,7 +75,7 @@ async def list_clients(search: Optional[str] = None):
 @router.post("/clients")
 async def create_client(
     payload: dict,
-    user_id: Optional[str] = Header(None, alias="X-User-Id"),
+    user_id: Optional[str] = Depends(get_optional_user_id),
 ):
     """Register a new client and log to audit trail."""
     name = (payload.get("name") or "").strip()
