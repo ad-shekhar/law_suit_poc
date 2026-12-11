@@ -1,20 +1,57 @@
 "use client";
-import { useState } from "react";
-import { motion } from "framer-motion";
-import { Settings, Shield, Brain, Building, Save, CheckCircle, Database } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Settings, Shield, Brain, Building, Save, CheckCircle } from "lucide-react";
 import toast from "react-hot-toast";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api";
 
 export default function SettingsPage() {
+  const queryClient = useQueryClient();
   const [firmName, setFirmName] = useState("LegalOS Practice Advocates");
   const [gstin, setGstin] = useState("07AAAAA0000A1Z5");
   const [address, setAddress] = useState("Bar Chambers, Supreme Court of India, Bhagwan Das Road, New Delhi 110001");
-  const [emailNotifications, setEmailNotifications] = useState(true);
   const [aiStrictCitations, setAiStrictCitations] = useState(true);
   const [zeroDataRetention, setZeroDataRetention] = useState(true);
+  const [aiMockMode, setAiMockMode] = useState(false);
+  const [activeModel, setActiveModel] = useState("gemini-3.5-flash-lite");
+  const [saving, setSaving] = useState(false);
 
-  const handleSave = (e: React.FormEvent) => {
+  const { data: settingsData } = useQuery({
+    queryKey: ["firmSettings"],
+    queryFn: () => api.getSettings(),
+  });
+
+  useEffect(() => {
+    if (settingsData) {
+      if (settingsData.firm_name) setFirmName(settingsData.firm_name);
+      if (settingsData.gstin) setGstin(settingsData.gstin);
+      if (settingsData.address) setAddress(settingsData.address);
+      if (typeof settingsData.ai_strict_citations === "boolean") setAiStrictCitations(settingsData.ai_strict_citations);
+      if (typeof settingsData.zero_data_retention === "boolean") setZeroDataRetention(settingsData.zero_data_retention);
+      if (typeof settingsData.ai_mock_mode === "boolean") setAiMockMode(settingsData.ai_mock_mode);
+      if (settingsData.active_model) setActiveModel(settingsData.active_model);
+    }
+  }, [settingsData]);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    toast.success("Firm configuration and compliance settings updated!");
+    setSaving(true);
+    try {
+      await api.updateSettings({
+        firm_name: firmName,
+        gstin,
+        address,
+        ai_strict_citations: aiStrictCitations,
+        zero_data_retention: zeroDataRetention,
+        ai_mock_mode: aiMockMode,
+      });
+      toast.success("Firm configuration & live AI mode updated!");
+      queryClient.invalidateQueries({ queryKey: ["firmSettings"] });
+    } catch (err: any) {
+      toast.error(err.message || "Failed to save settings");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -25,7 +62,7 @@ export default function SettingsPage() {
           <Settings size={24} color="var(--accent-indigo)" /> Firm Settings
         </h1>
         <p style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-          Firm details, GST billing settings, AI engine guardrails, and DPDP Act compliance.
+          Firm details, GST billing settings, live AI engine mode, and DPDP Act compliance.
         </p>
       </div>
 
@@ -81,9 +118,27 @@ export default function SettingsPage() {
         {/* AI Guardrails */}
         <div className="card" style={{ padding: 24 }}>
           <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 14, display: "flex", alignItems: "center", gap: 8 }}>
-            <Brain size={16} color="var(--accent-gold)" /> AI Engine Guardrails ("Human Generated, AI Assisted")
+            <Brain size={16} color="var(--accent-gold)" /> AI Engine Guardrails (&ldquo;Human Generated, AI Assisted&rdquo;)
           </h2>
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{
+              display: "flex", justifyContent: "space-between", alignItems: "center",
+              padding: "12px 16px", background: "rgba(255, 255, 255, 0.02)", borderRadius: 8, border: "1px solid var(--border)"
+            }}>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 14 }}>AI Mock Mode (Demo Sandbox)</div>
+                <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                  When off, runs live Google Gemini API calls. Enable for instant deterministic offline demos.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={aiMockMode}
+                onChange={(e) => setAiMockMode(e.target.checked)}
+                style={{ width: 18, height: 18 }}
+              />
+            </div>
+
             <div style={{
               display: "flex", justifyContent: "space-between", alignItems: "center",
               padding: "12px 16px", background: "rgba(255, 255, 255, 0.02)", borderRadius: 8, border: "1px solid var(--border)"
@@ -124,8 +179,10 @@ export default function SettingsPage() {
               <div>
                 <label style={{ fontSize: 12, fontWeight: 600, color: "var(--text-muted)" }}>Active Foundation Model</label>
                 <div className="form-input" style={{ marginTop: 4, display: "flex", alignItems: "center", gap: 8, background: "rgba(0,0,0,0.2)" }}>
-                  <span className="badge badge-ai" style={{ fontSize: 11 }}>gemini-3.5-flash-lite</span>
-                  <span style={{ fontSize: 12, color: "var(--accent-emerald)" }}>● Live Connected</span>
+                  <span className="badge badge-ai" style={{ fontSize: 11 }}>{activeModel}</span>
+                  <span style={{ fontSize: 12, color: aiMockMode ? "var(--accent-gold)" : "var(--accent-emerald)" }}>
+                    ● {aiMockMode ? "Mock Mode" : "Live Connected"}
+                  </span>
                 </div>
               </div>
               <div>
@@ -160,8 +217,8 @@ export default function SettingsPage() {
         </div>
 
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
-          <button type="submit" className="btn-primary" style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 24px" }}>
-            <Save size={15} /> Save Changes
+          <button type="submit" disabled={saving} className="btn-primary" style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 24px" }}>
+            <Save size={15} /> {saving ? "Saving..." : "Save Changes"}
           </button>
         </div>
       </form>

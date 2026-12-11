@@ -1,64 +1,11 @@
 "use client";
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Users, Plus, Shield, Mail, Award, CheckCircle, Lock } from "lucide-react";
+import { Users, Plus, Shield, Mail } from "lucide-react";
 import toast from "react-hot-toast";
-
-interface TeamMember {
-  id: string;
-  name: string;
-  email: string;
-  role: "admin" | "founder" | "senior_associate" | "associate" | "paralegal";
-  barCouncilNumber?: string;
-  assignedMatters: number;
-  status: "active" | "invited";
-}
-
-const INITIAL_TEAM: TeamMember[] = [
-  {
-    id: "a1c5d96a-04bd-449e-8c38-89c0a6b7d5a5",
-    name: "Arjun Sharma",
-    email: "founder@legalos.dev",
-    role: "founder",
-    barCouncilNumber: "D/1248/2004",
-    assignedMatters: 2,
-    status: "active",
-  },
-  {
-    id: "b2d6e07b-15ce-55af-9d49-90d1b7c8e6b6",
-    name: "Priya Menon",
-    email: "senior@legalos.dev",
-    role: "senior_associate",
-    barCouncilNumber: "D/3849/2012",
-    assignedMatters: 2,
-    status: "active",
-  },
-  {
-    id: "c3e7f18c-26df-66b0-ae5a-01e2c8d9f7c7",
-    name: "Riya Singh",
-    email: "associate@legalos.dev",
-    role: "associate",
-    barCouncilNumber: "D/5120/2019",
-    assignedMatters: 1,
-    status: "active",
-  },
-  {
-    id: "d4f8a29d-37ea-77c1-bf6b-12f3d9e0a8d8",
-    name: "Vinay Gupta",
-    email: "paralegal@legalos.dev",
-    role: "paralegal",
-    assignedMatters: 2,
-    status: "active",
-  },
-  {
-    id: "f6b0c4bf-59fc-99e3-d18d-34b5f1a2c0fa",
-    name: "Admin User",
-    email: "admin@legalos.dev",
-    role: "admin",
-    assignedMatters: 0,
-    status: "active",
-  },
-];
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { TeamMember } from "@/lib/types";
 
 const ROLE_LABELS: Record<string, string> = {
   admin: "Firm Admin",
@@ -77,33 +24,49 @@ const ROLE_COLORS: Record<string, string> = {
 };
 
 export default function TeamPage() {
-  const [team, setTeam] = useState<TeamMember[]>(INITIAL_TEAM);
+  const queryClient = useQueryClient();
   const [showInviteModal, setShowInviteModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
-    name: "",
+    full_name: "",
     email: "",
-    role: "associate" as TeamMember["role"],
-    barCouncilNumber: "",
+    role: "associate",
+    bar_council_number: "",
   });
 
-  const handleInvite = (e: React.FormEvent) => {
+  const { data: team = [], isLoading } = useQuery({
+    queryKey: ["teamMembers"],
+    queryFn: () => api.getTeam(),
+  });
+
+  const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim() || !form.email.trim()) return toast.error("Name and email are required");
+    if (!form.full_name.trim() || !form.email.trim()) {
+      return toast.error("Name and email are required");
+    }
 
-    const newMember: TeamMember = {
-      id: `user-${Date.now()}`,
-      name: form.name,
-      email: form.email,
-      role: form.role,
-      barCouncilNumber: form.barCouncilNumber || undefined,
-      assignedMatters: 0,
-      status: "invited",
-    };
+    setSubmitting(true);
+    try {
+      await api.inviteTeamMember(form);
+      toast.success(`Team member ${form.full_name} added!`);
+      setForm({ full_name: "", email: "", role: "associate", bar_council_number: "" });
+      setShowInviteModal(false);
+      queryClient.invalidateQueries({ queryKey: ["teamMembers"] });
+    } catch (err: any) {
+      toast.error(err.message || "Failed to invite team member");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
-    setTeam([...team, newMember]);
-    setForm({ name: "", email: "", role: "associate", barCouncilNumber: "" });
-    setShowInviteModal(false);
-    toast.success(`Invitation dispatched to ${form.email}!`);
+  const handleRoleChange = async (memberId: string, newRole: string) => {
+    try {
+      await api.updateTeamMember(memberId, { role: newRole });
+      toast.success("Role updated & logged to audit trail");
+      queryClient.invalidateQueries({ queryKey: ["teamMembers"] });
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update role");
+    }
   };
 
   return (
@@ -137,53 +100,62 @@ export default function TeamPage() {
               <th>Bar Council Reg</th>
               <th>Assigned Matters</th>
               <th>Status</th>
-              <th>Actions</th>
+              <th>Reassign Role</th>
             </tr>
           </thead>
           <tbody>
-            {team.map((m) => (
-              <tr key={m.id}>
-                <td>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 14 }}>{m.name}</div>
-                    <div style={{ fontSize: 12, color: "var(--text-muted)", display: "flex", alignItems: "center", gap: 6 }}>
-                      <Mail size={11} /> {m.email}
+            {isLoading ? (
+              <tr><td colSpan={6} style={{ textAlign: "center", padding: "30px 0" }}>Loading team...</td></tr>
+            ) : (
+              team.map((m: TeamMember) => (
+                <tr key={m.id}>
+                  <td>
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: 14 }}>{m.full_name}</div>
+                      <div style={{ fontSize: 12, color: "var(--text-muted)", display: "flex", alignItems: "center", gap: 6 }}>
+                        <Mail size={11} /> {m.email}
+                      </div>
                     </div>
-                  </div>
-                </td>
-                <td>
-                  <span
-                    className="badge"
-                    style={{
-                      background: `${ROLE_COLORS[m.role]}18`,
-                      color: ROLE_COLORS[m.role],
-                      border: `1px solid ${ROLE_COLORS[m.role]}30`,
-                      fontSize: 11
-                    }}
-                  >
-                    {ROLE_LABELS[m.role]}
-                  </span>
-                </td>
-                <td className="font-mono" style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                  {m.barCouncilNumber || "—"}
-                </td>
-                <td style={{ fontSize: 13, fontWeight: 600 }}>{m.assignedMatters} matters</td>
-                <td>
-                  <span className={`badge badge-${m.status === "active" ? "approved" : "pending"}`} style={{ fontSize: 10 }}>
-                    {m.status === "active" ? "Active" : "Invited"}
-                  </span>
-                </td>
-                <td>
-                  <button
-                    onClick={() => toast.success(`Managing permissions for ${m.name}`)}
-                    className="btn-ghost"
-                    style={{ padding: "5px 10px", fontSize: 11 }}
-                  >
-                    Manage
-                  </button>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td>
+                    <span
+                      className="badge"
+                      style={{
+                        background: `${ROLE_COLORS[m.role] || "#6366F1"}18`,
+                        color: ROLE_COLORS[m.role] || "#6366F1",
+                        border: `1px solid ${ROLE_COLORS[m.role] || "#6366F1"}30`,
+                        fontSize: 11
+                      }}
+                    >
+                      {ROLE_LABELS[m.role] || m.role}
+                    </span>
+                  </td>
+                  <td className="font-mono" style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                    {m.bar_council_number || "—"}
+                  </td>
+                  <td style={{ fontSize: 13, fontWeight: 600 }}>{m.assigned_matters} matters</td>
+                  <td>
+                    <span className={`badge badge-${m.status === "active" ? "approved" : "pending"}`} style={{ fontSize: 10 }}>
+                      {m.status === "active" ? "Active" : "Invited"}
+                    </span>
+                  </td>
+                  <td>
+                    <select
+                      className="form-input"
+                      style={{ padding: "5px 10px", fontSize: 12 }}
+                      value={m.role}
+                      onChange={(e) => handleRoleChange(m.id, e.target.value)}
+                    >
+                      <option value="founder">Founder / Partner</option>
+                      <option value="senior_associate">Senior Associate</option>
+                      <option value="associate">Associate</option>
+                      <option value="paralegal">Paralegal</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
@@ -255,8 +227,8 @@ export default function TeamPage() {
                   <input
                     className="form-input"
                     style={{ width: "100%", marginTop: 4 }}
-                    value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    value={form.full_name}
+                    onChange={(e) => setForm({ ...form, full_name: e.target.value })}
                     required
                   />
                 </div>
@@ -278,7 +250,7 @@ export default function TeamPage() {
                       className="form-input"
                       style={{ width: "100%", marginTop: 4 }}
                       value={form.role}
-                      onChange={(e) => setForm({ ...form, role: e.target.value as any })}
+                      onChange={(e) => setForm({ ...form, role: e.target.value })}
                     >
                       <option value="associate">Associate</option>
                       <option value="senior_associate">Senior Associate</option>
@@ -293,8 +265,8 @@ export default function TeamPage() {
                       placeholder="e.g. D/1234/2020"
                       className="form-input"
                       style={{ width: "100%", marginTop: 4 }}
-                      value={form.barCouncilNumber}
-                      onChange={(e) => setForm({ ...form, barCouncilNumber: e.target.value })}
+                      value={form.bar_council_number}
+                      onChange={(e) => setForm({ ...form, bar_council_number: e.target.value })}
                     />
                   </div>
                 </div>
@@ -303,8 +275,8 @@ export default function TeamPage() {
                   <button type="button" onClick={() => setShowInviteModal(false)} className="btn-secondary" style={{ padding: "8px 16px" }}>
                     Cancel
                   </button>
-                  <button type="submit" className="btn-primary" style={{ padding: "8px 20px" }}>
-                    Send Invitation
+                  <button type="submit" disabled={submitting} className="btn-primary" style={{ padding: "8px 20px" }}>
+                    {submitting ? "Adding..." : "Send Invitation"}
                   </button>
                 </div>
               </form>

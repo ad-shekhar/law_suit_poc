@@ -20,11 +20,20 @@ db_lock = threading.Lock()
 FIRMS = [
     {
         "id": settings.default_firm_id,
-        "name": "LegalOS Practice",
+        "name": "LegalOS Practice Advocates",
         "slug": "legalos-practice",
-        "subscription_tier": "poc",
+        "subscription_tier": "enterprise_poc",
         "logo_url": None,
-        "settings": {}
+        "settings": {
+            "firm_name": "LegalOS Practice Advocates",
+            "gstin": "07AAAAA0000A1Z5",
+            "address": "Bar Chambers, Supreme Court of India, Bhagwan Das Road, New Delhi 110001",
+            "ai_strict_citations": True,
+            "zero_data_retention": True,
+            "ai_mock_mode": settings.ai_mock_mode,
+            "active_model": settings.gemini_model,
+            "data_residency": "Azure India Central (Pune / Chennai)",
+        }
     }
 ]
 
@@ -36,6 +45,7 @@ USERS = [
         "full_name": "Arjun Sharma",
         "name": "Arjun Sharma",
         "role": "founder",
+        "bar_council_number": "D/1248/2004",
         "avatar_url": None,
         "is_active": True
     },
@@ -46,6 +56,7 @@ USERS = [
         "full_name": "Priya Menon",
         "name": "Priya Menon",
         "role": "senior_associate",
+        "bar_council_number": "D/3849/2012",
         "avatar_url": None,
         "is_active": True
     },
@@ -56,6 +67,7 @@ USERS = [
         "full_name": "Riya Singh",
         "name": "Riya Singh",
         "role": "associate",
+        "bar_council_number": "D/5120/2019",
         "avatar_url": None,
         "is_active": True
     },
@@ -66,6 +78,7 @@ USERS = [
         "full_name": "Vinay Gupta",
         "name": "Vinay Gupta",
         "role": "paralegal",
+        "bar_council_number": None,
         "avatar_url": None,
         "is_active": True
     },
@@ -76,6 +89,7 @@ USERS = [
         "full_name": "Rajesh Kumar",
         "name": "Rajesh Kumar",
         "role": "client",
+        "bar_council_number": None,
         "avatar_url": None,
         "is_active": True
     },
@@ -86,6 +100,7 @@ USERS = [
         "full_name": "Admin User",
         "name": "Admin User",
         "role": "admin",
+        "bar_council_number": None,
         "avatar_url": None,
         "is_active": True
     }
@@ -317,7 +332,113 @@ AUDIT_LOGS: list[dict[str, Any]] = [
     }
 ]
 
-DOCUMENTS = []
+DOCUMENTS: list[dict[str, Any]] = [
+    {
+        "id": "doc-1",
+        "matter_id": "m1-rajesh-kumar",
+        "document_type": "Contract",
+        "display_name": "EPC Warehouse Construction Agreement (Signed)",
+        "file_url": "/uploads/epc_construction_agreement.txt",
+        "file_size": 2457600,
+        "mime_type": "application/pdf",
+        "is_confidential": True,
+        "embedding_status": "done",
+        "chunk_count": 3,
+        "extracted_text": (
+            "EPC WAREHOUSE CONSTRUCTION AGREEMENT dated March 15, 2022 between Rajesh Kumar Enterprises Pvt. Ltd. "
+            "(Contractor) and ABC Infrastructure Ltd. (Employer).\n"
+            "Clause 14 (Payment Terms): Employer shall release milestone payments within 15 days of certified RA bills. "
+            "Delayed payments attract interest at 18% p.a.\n"
+            "Clause 18 (Limitation of Liability): Contractor liability capped at 10% of total contract value; Employer's "
+            "payment obligations are uncapped. Gross negligence and willful default are carved out.\n"
+            "Clause 23 (Dispute Resolution & Arbitration): All disputes arising out of this Agreement shall be referred to "
+            "a Sole Arbitrator under the Arbitration and Conciliation Act, 1996. Seat and venue of arbitration shall be New Delhi. "
+            "Courts at Delhi shall have exclusive supervisory jurisdiction."
+        ),
+        "chunks": [
+            "Clause 14 (Payment Terms): Employer shall release milestone payments within 15 days of certified RA bills. Delayed payments attract interest at 18% p.a.",
+            "Clause 18 (Limitation of Liability): Contractor liability capped at 10% of total contract value; Employer's payment obligations are uncapped. Gross negligence and willful default are carved out.",
+            "Clause 23 (Dispute Resolution & Arbitration): All disputes arising out of this Agreement shall be referred to a Sole Arbitrator under the Arbitration and Conciliation Act, 1996. Seat and venue of arbitration shall be New Delhi."
+        ],
+        "uploaded_by": "a1c5d96a-04bd-449e-8c38-89c0a6b7d5a5",
+        "uploaded_at": datetime.now(timezone.utc) - timedelta(days=28)
+    },
+    {
+        "id": "doc-2",
+        "matter_id": "m1-rajesh-kumar",
+        "document_type": "Pleadings",
+        "display_name": "Section 36 Execution Petition & Asset Schedule",
+        "file_url": "/uploads/sec36_execution_petition.txt",
+        "file_size": 1843200,
+        "mime_type": "application/pdf",
+        "is_confidential": False,
+        "embedding_status": "done",
+        "chunk_count": 2,
+        "extracted_text": (
+            "IN THE HIGH COURT OF DELHI AT NEW DELHI — CS(COMM) 142/2024\n"
+            "Execution Petition under Section 36 of the Arbitration and Conciliation Act, 1996 read with Order XXI CPC.\n"
+            "Decree Holder: Rajesh Kumar Enterprises Pvt. Ltd. | Judgment Debtor: ABC Infrastructure Ltd.\n"
+            "Principal Award Amount: INR 2,50,00,000 dated January 10, 2024 with pendente lite and future interest @ 12% p.a.\n"
+            "Prayer: Issue warrants of attachment against Judgment Debtor's immovable assets at Okhla Phase III, New Delhi "
+            "and HDFC Bank A/c No. XXXX-8912."
+        ),
+        "chunks": [
+            "Execution Petition under Section 36 of the Arbitration and Conciliation Act, 1996 read with Order XXI CPC. Principal Award Amount: INR 2,50,00,000 dated January 10, 2024.",
+            "Prayer: Issue warrants of attachment against Judgment Debtor's immovable assets at Okhla Phase III, New Delhi and HDFC Bank A/c No. XXXX-8912."
+        ],
+        "uploaded_by": "c3e7f18c-26df-66b0-ae5a-01e2c8d9f7c7",
+        "uploaded_at": datetime.now(timezone.utc) - timedelta(days=15)
+    },
+    {
+        "id": "doc-3",
+        "matter_id": "m2-priya-estates",
+        "document_type": "Legal Notice",
+        "display_name": "Section 8 IBC Demand Notice & Invoices",
+        "file_url": "/uploads/sec8_demand_notice.txt",
+        "file_size": 942000,
+        "mime_type": "application/pdf",
+        "is_confidential": True,
+        "embedding_status": "done",
+        "chunk_count": 2,
+        "extracted_text": (
+            "FORM 3 DEMAND NOTICE under Section 8 of the Insolvency and Bankruptcy Code, 2016.\n"
+            "Operational Creditor: Priya Estates Ltd | Corporate Debtor: Defaulter Corp Ltd.\n"
+            "Total Operational Debt in Default: INR 4,80,00,000 towards supply of TMT steel and aggregates.\n"
+            "Date of Default: November 18, 2023. No pre-existing dispute raised within 10 days of statutory service."
+        ),
+        "chunks": [
+            "FORM 3 DEMAND NOTICE under Section 8 of the Insolvency and Bankruptcy Code, 2016. Operational Creditor: Priya Estates Ltd | Corporate Debtor: Defaulter Corp Ltd.",
+            "Total Operational Debt in Default: INR 4,80,00,000 towards supply of TMT steel and aggregates. No pre-existing dispute raised within 10 days."
+        ],
+        "uploaded_by": "b2d6e07b-15ce-55af-9d49-90d1b7c8e6b6",
+        "uploaded_at": datetime.now(timezone.utc) - timedelta(days=20)
+    }
+]
+
+CLIENTS: list[dict[str, Any]] = [
+    {
+        "id": "c-1",
+        "firm_id": settings.default_firm_id,
+        "name": "Rajesh Kumar",
+        "company": "Rajesh Kumar Enterprises Pvt. Ltd.",
+        "email": "rajesh@rkenterprises.com",
+        "phone": "+91-9876543210",
+        "primary_counsel": "Arjun Sharma (Founder)",
+        "portal_active": True,
+        "created_at": datetime.now(timezone.utc) - timedelta(days=30)
+    },
+    {
+        "id": "c-2",
+        "firm_id": settings.default_firm_id,
+        "name": "Priya Estates Authorized Signatory",
+        "company": "Priya Estates Ltd",
+        "email": "contact@priyaestates.com",
+        "phone": "+91-9123456789",
+        "primary_counsel": "Priya Menon (Sr. Associate)",
+        "portal_active": True,
+        "created_at": datetime.now(timezone.utc) - timedelta(days=45)
+    }
+]
 
 
 # ─── HELPER METHODS (CRUD operations on Memory DB) ───────────────────────────

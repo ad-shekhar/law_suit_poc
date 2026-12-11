@@ -96,6 +96,50 @@ export interface AiOutput {
   matter?: Matter; // Attached by backend conditionally
 }
 
+export interface DocumentRecord {
+  id: string;
+  matter_id: string;
+  document_type: string;
+  display_name: string;
+  file_url: string;
+  file_size?: number;
+  mime_type?: string;
+  is_confidential?: boolean;
+  embedding_status: string;
+  chunk_count: number;
+  extracted_text?: string;
+  uploaded_by: string;
+  uploaded_at: string;
+  matter_number?: string;
+  client_name?: string;
+}
+
+export interface ClientRecord {
+  id: string;
+  name: string;
+  company: string;
+  email: string;
+  phone: string;
+  primary_counsel: string;
+  portal_active: boolean;
+  active_matters_count: number;
+  total_matters_count: number;
+  total_billed_amount: number;
+  outstanding_amount: number;
+  created_at?: string;
+}
+
+export interface TeamMember {
+  id: string;
+  email: string;
+  full_name: string;
+  role: string;
+  bar_council_number?: string | null;
+  assigned_matters: number;
+  status: string;
+  is_active: boolean;
+}
+
 export interface DashboardSummary {
   role: string;
   stats: {
@@ -105,6 +149,12 @@ export interface DashboardSummary {
     up?: boolean;
     color?: string;
   }[];
+  revenue_snapshot?: {
+    billed: number;
+    collected: number;
+    outstanding: number;
+    overdue: number;
+  };
   recent_activity: {
     action: string;
     resource_type: string;

@@ -174,3 +174,144 @@ def test_audit_logs_and_csv():
     assert export_res.status_code == 200
     assert "text/csv" in export_res.headers.get("content-type", "")
 
+
+def test_documents_upload_rag_and_deviations():
+    """Verify document upload, chunking, RAG query (Skill 05), and deviation analysis."""
+    # 1. List seeded documents
+    list_res = client.get("/api/v1/documents")
+    assert list_res.status_code == 200
+    assert len(list_res.json()) >= 3
+
+    # 2. Upload new text document
+    upload_res = client.post(
+        "/api/v1/documents/upload",
+        data={
+            "matter_id": "m1-rajesh-kumar",
+            "display_name": "Vendor Indemnity Addendum",
+            "document_type": "Contract",
+            "is_confidential": "true",
+            "raw_text": "Clause 9: Vendor liability is unilaterally capped at INR 5,00,000. Governing courts at Bengaluru.",
+        },
+        headers={"X-User-Id": FOUNDER_ID},
+    )
+    assert upload_res.status_code == 200
+    doc = upload_res.json()
+    assert doc["chunk_count"] >= 1
+
+    # 3. RAG query
+    rag_res = client.post(
+        "/api/v1/documents/query",
+        json={"query": "What is the arbitration seat and liability cap?", "matter_id": "m1-rajesh-kumar"},
+        headers={"X-User-Id": FOUNDER_ID},
+    )
+    assert rag_res.status_code == 200
+    rag_data = rag_res.json()
+    assert len(rag_data["matched_sources"]) > 0
+    assert rag_data["raw_output"] is not None
+
+    # 4. Deviation flagging
+    dev_res = client.post(
+        f"/api/v1/documents/{doc['id']}/analyze-deviations",
+        headers={"X-User-Id": FOUNDER_ID},
+    )
+    assert dev_res.status_code == 200
+    assert dev_res.json()["skill_name"] == "skill_06_deviation_flagging"
+
+
+def test_clients_team_settings_search_notifications():
+    """Verify Clients CRM, Team, Settings, Cmd+K Search, Notifications, and Dashboard Revenue."""
+    # Clients
+    c_res = client.get("/api/v1/clients")
+    assert c_res.status_code == 200
+    assert len(c_res.json()) >= 2
+
+    c_create = client.post(
+        "/api/v1/clients",
+        json={"name": "Vikram Malhotra", "company": "Malhotra Logistics", "email": "vikram@malhotra.in"},
+        headers={"X-User-Id": FOUNDER_ID},
+    )
+    assert c_create.status_code == 200
+    assert c_create.json()["company"] == "Malhotra Logistics"
+
+    # Team
+    t_res = client.get("/api/v1/team")
+    assert t_res.status_code == 200
+    assert len(t_res.json()) >= 5
+
+    # Settings
+    s_get = client.get("/api/v1/settings")
+    assert s_get.status_code == 200
+    assert "active_model" in s_get.json()
+
+    # Global Search
+    q_res = client.get("/api/v1/search?q=Rajesh")
+    assert q_res.status_code == 200
+    assert len(q_res.json()["matters"]) >= 1
+
+    # Notifications
+    n_res = client.get("/api/v1/notifications")
+    assert n_res.status_code == 200
+    assert "items" in n_res.json()
+
+    # Dashboard Revenue Snapshot
+    d_res = client.get("/api/v1/dashboard/summary", headers={"X-User-Id": FOUNDER_ID})
+    assert d_res.status_code == 200
+    assert "revenue_snapshot" in d_res.json()
+    assert d_res.json()["revenue_snapshot"]["billed"] > 0
+
+
+def test_judicial_cause_list_order_and_citations():
+    """Verify Path A Cause List Sync, Path B Order Analysis, and Anti-Hallucination Citation Verifier."""
+    # Path A: Cause List
+    cl_res = client.get("/api/v1/judicial/cause-list")
+    assert cl_res.status_code == 200
+    entries = cl_res.json()["entries"]
+    assert len(entries) >= 2
+
+    imp_res = client.post(
+        "/api/v1/judicial/cause-list/import",
+        json=entries[0],
+        headers={"X-User-Id": FOUNDER_ID},
+    )
+    assert imp_res.status_code == 200
+    assert imp_res.json()["path_type"] == "A"
+
+    # Path B: Court Order Analyzer
+    ord_res = client.post(
+        "/api/v1/judicial/analyze-order",
+        data={
+            "matter_id": "m1-rajesh-kumar",
+            "order_text": "Respondent directed to file affidavit of assets in Form 16A Appendix E CPC within 2 weeks.",
+        },
+        headers={"X-User-Id": FOUNDER_ID},
+    )
+    assert ord_res.status_code == 200
+    assert ord_res.json()["review_status"] == "pending"
+
+    # Citation Verifier
+    cite_res = client.post(
+        "/api/v1/citations/verify",
+        json={
+            "text": "Reliance placed on (2019) 17 SCC 382 and (2018) 6 SCC 287 and (2099) 1 SCC 999.",
+            "log_audit": True,
+        },
+        headers={"X-User-Id": FOUNDER_ID},
+    )
+    assert cite_res.status_code == 200
+    report = cite_res.json()
+    assert report["verified_count"] == 2
+    assert report["unverified_count"] == 1
+    assert report["overall_status"] == "high_risk"
+
+
+def test_invoice_mark_paid():
+    """Verify invoice mark-paid lifecycle transition."""
+    paid_res = client.post(
+        "/api/v1/invoices/inv2/mark-paid",
+        json={"payment_reference": "UTR-TEST-9988"},
+        headers={"X-User-Id": FOUNDER_ID},
+    )
+    assert paid_res.status_code == 200
+    assert paid_res.json()["status"] == "paid"
+    assert paid_res.json()["payment_reference"] == "UTR-TEST-9988"
+
